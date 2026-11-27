@@ -575,8 +575,6 @@ def validate_ticket(
     A ticket must be valid, unexpired, and linked to a confirmed booking.
     """
 
-    _require_staff(current_user)
-
     try:
         ticket = _resolve_ticket_for_validation(db, payload)
 
@@ -587,6 +585,12 @@ def validate_ticket(
             )
 
         booking = _get_booking_or_404(db, ticket.booking_id)
+
+        if _current_user_role(current_user) not in STAFF_ROLES and booking.user_id != _current_user_id(current_user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not authorized to validate this ticket.",
+            )
 
         if _value_as_string(booking.status) != "confirmed":
             raise HTTPException(

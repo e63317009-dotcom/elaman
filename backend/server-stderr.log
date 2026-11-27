@@ -1,0 +1,19 @@
+INFO:     Started server process [23508]
+INFO:     Waiting for application startup.
+2026-10-22 08:00:10,067 | INFO | smarttrip.api | Starting SmartTrip Ethiopia API version=1.0.0 environment=development
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+2026-10-22 08:01:45,702 | INFO | smarttrip.api | HTTP request request_id=11a95b2d1eff4b858eb30f78281b1a86 method=GET path=/health/live status=200 duration_ms=145.45
+2026-10-22 08:01:46,828 | INFO | smarttrip.api | HTTP request request_id=1b21863c8b6e4ff482c27cdd17b71893 method=GET path=/health/ready status=200 duration_ms=90.51
+2026-10-22 08:02:21,099 | INFO | smarttrip.api | HTTP request request_id=93143eefb310457caabe61299f7fbd10 method=GET path=/health/live status=200 duration_ms=0.64
+2026-10-22 08:07:48,588 | INFO | smarttrip.api | HTTP request request_id=aa1238a7450b45ea879dde2bce71d191 method=GET path=/api/v1/trips status=200 duration_ms=92.63
+2026-10-22 08:08:25,583 | INFO | smarttrip.api | HTTP request request_id=4ad1e524bd134c1d8ed46dab64374fc7 method=GET path=/api/v1/trips status=200 duration_ms=5.39
+2026-10-22 11:01:58,050 | INFO | smarttrip.api | HTTP request request_id=c051ffa6e085491894630ec9bb951b38 method=GET path=/health/live status=200 duration_ms=1.76
+2026-10-22 11:03:28,729 | INFO | smarttrip.api | HTTP request request_id=e222b806f27747d895660461fdab05f3 method=GET path=/api/v1/trips status=200 duration_ms=62.89
+2026-10-22 11:06:09,223 | INFO | smarttrip.api | HTTP request request_id=81a159695e4942bdb88bccc7b080de00 method=GET path=/health/live status=200 duration_ms=2.24
+2026-10-22 11:06:09,433 | INFO | smarttrip.api | HTTP request request_id=078a7a14619f4fc591055326670cec87 method=GET path=/favicon.ico status=404 duration_ms=1.46
+2026-10-22 11:09:13,321 | INFO | smarttrip.api | HTTP request request_id=da441926ba1e435993c1eb846f38cf38 method=GET path=/favicon.ico status=404 duration_ms=2.45
+2026-10-22 11:09:19,112 | INFO | smarttrip.api | HTTP request request_id=56ad1cee44864ca8b467158cf7dc85b5 method=GET path=/api/v1/trips\u2060 status=404 duration_ms=3.08
+2026-10-22 11:10:14,200 | INFO | smarttrip.api | HTTP request request_id=4ba52efd370d4f8a8edd227bbdb089a1 method=GET path=/openapi.json status=200 duration_ms=214.38
+2026-10-22 11:13:48,013 | INFO | smarttrip.api | HTTP request request_id=31c36963482e4ac99d813b68c076a434 method=GET path=/openapi.json status=200 duration_ms=3.42
+2026-10-22 11:14:11,596 | INFO | smarttrip.api | HTTP request request_id=6ed4a0ab8ddb4a368a55f75a06b52249 method=GET path=/openapi.json status=200 duration_ms=2.92

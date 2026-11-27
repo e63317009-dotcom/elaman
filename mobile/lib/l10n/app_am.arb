@@ -1,0 +1,77 @@
+{
+  "@@locale": "am",
+  "appTitle": "ስማርትትሪፕ ኢትዮጵያ",
+  "homeHeadline": "በኢትዮጵያ የከተማ ለከተማ ጉዞዎች",
+  "homeSubtitle": "ከአንድ መነሻ የሚነሱ በርካታ መኪናዎችን እና የእያንዳንዱን ተራ ይመልከቱ።",
+  "selectOrigin": "መነሻ ከተማ / መናሃሪያ ይምረጡ",
+  "allOrigins": "ሁሉም መነሻዎች",
+  "availableTripsAndTurns": "ያሉ ጉዞዎች እና ተራዎች",
+  "originDeparturesCount": "ከ{origin} መነሻዎች ({count})",
+  "@originDeparturesCount": {
+    "placeholders": {
+      "origin": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "originQueueSummary": "{origin} · በመነሻ ተራ ላይ {count, plural, =1{1 መኪና} other{{count} መኪናዎች}} አሉ",
+  "@originQueueSummary": {
+    "placeholders": {
+      "origin": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "nextTurnBanner": "ቀጣይ ተራ፡ #{turn} → {destination} ({departureTime})",
+  "@nextTurnBanner": {
+    "placeholders": {
+      "turn": { "type": "int" },
+      "destination": { "type": "String" },
+      "departureTime": { "type": "String" }
+    }
+  },
+  "turnOfFromOrigin": "ከ{origin} {turn}ኛ ተራ (ከ{total})",
+  "@turnOfFromOrigin": {
+    "placeholders": {
+      "turn": { "type": "int" },
+      "total": { "type": "int" },
+      "origin": { "type": "String" }
+    }
+  },
+  "nextTurnBadge": "ቀጣይ ተራ",
+  "departureLabel": "መነሻ ሰዓት፡ {time}",
+  "@departureLabel": {
+    "placeholders": {
+      "time": { "type": "String" }
+    }
+  },
+  "fareLabel": "ዋጋ",
+  "availableSeatsLabel": "ክፍት ወንበሮች",
+  "seatsLeftCount": "{count, plural, =1{1 ወንበር ቀርቷል} other{{count} ወንበሮች ቀርተዋል}}",
+  "@seatsLeftCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "soldOutLabel": "ተጠናቋል",
+  "selectSeatsAndDetails": "ወንበር እና ዝርዝር ይምረጡ",
+  "searchHint": "ከተማ፣ መስመር፣ የአውቶቡስ ድርጅት ወይም ሁኔታ ይፈልጉ",
+  "refreshTrips": "ጉዞዎችን ያድሱ",
+  "accountTooltip": "መለያ",
+  "signInTooltip": "ይግቡ",
+  "clearSearchAndFilter": "ፍለጋ እና ማጣሪያ አጽዳ",
+  "clearFilters": "ማጣሪያዎችን አጽዳ",
+  "findingTrips": "ጉዞዎችን በመፈለግ ላይ...",
+  "connectingBackend": "ከስማርትትሪፕ ኢትዮጵያ ጋር በመገናኘት ላይ",
+  "unableToLoadTripsTitle": "ጉዞዎችን መጫን አልተቻለም",
+  "unableToLoadTripsMessage": "ጉዞዎችን መጫን አልተቻለም፡ {error}",
+  "@unableToLoadTripsMessage": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "tryAgain": "እንደገና ይሞክሩ",
+  "noMatchingTripsTitle": "የሚመሳሰል ጉዞ የለም",
+  "noTripsAvailableTitle": "ምንም ጉዞ የለም",
+  "noMatchingTripsMessage": "ሌላ ከተማ፣ መስመር፣ የአውቶቡስ ድርጅት ወይም የመነሻ ማጣሪያ ይሞክሩ።",
+  "noTripsAvailableMessage": "በአሁኑ ሰዓት የሚታዩ ጉዞዎች የሉም። እባክዎ ቆይተው እንደገና ይሞክሩ።",
+  "signedInSnackBar": "ወደ ስማርትትሪፕ ኢትዮጵያ ገብተዋል።"
+}

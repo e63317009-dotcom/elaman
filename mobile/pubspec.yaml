@@ -1,0 +1,31 @@
+name: smarttrip_mobile
+description: SmartTrip Ethiopia bus ticket booking and transport information app.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.20.3
+  cupertino_icons: ^1.0.8
+  dio: ^5.11.1
+  flutter_secure_storage: ^11.2.0
+  flutter_local_notifications: ^22.3.2
+  timezone: ^0.11.2
+  qr_flutter: ^4.1.0
+  webview_flutter: ^4.14.1
+  google_sign_in: ^6.2.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  generate: true

@@ -1,0 +1,962 @@
+"""
+SmartTrip Ethiopia
+Advanced Payment API
+Path: backend/app/api/payments.py
+
+Features
+--------
+- Payment initiation with unique transaction references & idempotency
+- Server-side payment verification & signed provider webhook handling
+- Atomic transaction updates for Payment & Booking status
+- Authenticated payment history & strict ownership checks
+- Payment details by ID, pagination, status/method filters, and summary
+- Safe serialization of sensitive fields & UUID-aware validation
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import os
+import uuid
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from enum import Enum
+from typing import Any
+from uuid import UUID
+
+import httpx
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func, inspect as sa_inspect
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.dependencies import get_current_user
+from app.models import Booking, Payment
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(
+    prefix="/payments",
+    tags=["Payments"],
+)
+
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+VALID_PAYMENT_STATUSES = {
+    "pending",
+    "processing",
+    "successful",
+    "failed",
+    "cancelled",
+    "refunded",
+    "partially_refunded",
+}
+
+ALLOWED_PAYMENT_METHODS = {
+    "chapa",
+    "telebirr",
+    "cbe_birr",
+    "bank_transfer",
+    "mock",
+}
+
+SENSITIVE_FIELD_NAMES = {
+    "password",
+    "password_hash",
+    "secret",
+    "secret_key",
+    "api_key",
+    "authorization",
+    "access_token",
+    "refresh_token",
+    "provider_token",
+    "payment_token",
+    "card_number",
+    "cvv",
+    "cvc",
+    "pin",
+    "private_key",
+    "webhook_secret",
+    "raw_webhook_payload",
+}
+
+
+# ---------------------------------------------------------------------------
+# Request Schemas
+# ---------------------------------------------------------------------------
+
+class PaymentInitiateRequest(BaseModel):
+    booking_id: UUID
+    payment_method: str = Field(default="chapa", max_length=50)
+    return_url: str | None = Field(default=None, max_length=500)
+
+    @field_validator("payment_method")
+    @classmethod
+    def validate_payment_method(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in ALLOWED_PAYMENT_METHODS:
+            raise ValueError(
+                f"Unsupported payment method. Allowed: {sorted(ALLOWED_PAYMENT_METHODS)}"
+            )
+        return normalized
+
+
+# ---------------------------------------------------------------------------
+# SQLAlchemy metadata helpers
+# ---------------------------------------------------------------------------
+
+def _model_columns(model: type) -> dict[str, Any]:
+    """Return mapped ORM columns for a SQLAlchemy model."""
+    try:
+        mapper = sa_inspect(model)
+        return {
+            attribute.key: getattr(model, attribute.key)
+            for attribute in mapper.column_attrs
+        }
+    except Exception as exc:
+        logger.exception("Failed to inspect model %s", model.__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"{model.__name__} model configuration is invalid.",
+        ) from exc
+
+
+def _columns() -> dict[str, Any]:
+    return _model_columns(Payment)
+
+
+def _find_column(
+    columns: dict[str, Any],
+    candidates: tuple[str, ...],
+) -> str | None:
+    return next((name for name in candidates if name in columns), None)
+
+
+def _required_column(
+    columns: dict[str, Any],
+    candidates: tuple[str, ...],
+    description: str,
+) -> str:
+    name = _find_column(columns, candidates)
+    if name is None:
+        logger.error(
+            "Missing field for %s. Available fields: %s",
+            description,
+            list(columns),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Configuration is missing {description}.",
+        )
+    return name
+
+
+def _primary_key_for_model(model: type) -> str:
+    try:
+        mapper = sa_inspect(model)
+        keys = list(mapper.primary_key)
+        if len(keys) != 1:
+            raise RuntimeError("Expected exactly one primary key.")
+        return keys[0].key
+    except Exception as exc:
+        logger.exception("Unable to determine primary key for %s", model.__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"{model.__name__} primary key configuration is invalid.",
+        ) from exc
+
+
+def _primary_key_name(columns: dict[str, Any]) -> str:
+    key = _primary_key_for_model(Payment)
+    if key not in columns:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Payment primary key is not a mapped column.",
+        )
+    return key
+
+
+def _user_id(current_user: Any) -> Any:
+    for field in ("id", "user_id", "uuid"):
+        value = getattr(current_user, field, None)
+        if value is not None:
+            return value
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="The authenticated user ID is unavailable.",
+    )
+
+
+def _normalize_enum(column: Any, value: str) -> Any:
+    try:
+        sqlalchemy_type = column.property.columns[0].type
+        enum_class = getattr(sqlalchemy_type, "enum_class", None)
+        if enum_class is not None:
+            for member in enum_class:
+                if (
+                    str(member.value).lower() == value.lower()
+                    or member.name.lower() == value.lower()
+                ):
+                    return member
+    except Exception:
+        logger.debug("Column does not require enum normalization", exc_info=True)
+    return value
+
+
+def _set_column_value(instance: Any, columns: dict[str, Any], name: str | None, value: Any) -> None:
+    if name and name in columns:
+        col = columns[name]
+        if isinstance(value, str):
+            value = _normalize_enum(col, value)
+        setattr(instance, name, value)
+
+
+def _validate_payment_status(value: str) -> str:
+    normalized = value.strip().lower()
+    if normalized not in VALID_PAYMENT_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "message": "Unsupported payment status.",
+                "allowed_values": sorted(VALID_PAYMENT_STATUSES),
+            },
+        )
+    return normalized
+
+
+def _parse_payment_id(value: str, primary_key_column: Any) -> Any:
+    try:
+        python_type = primary_key_column.property.columns[0].type.python_type
+    except (AttributeError, NotImplementedError):
+        python_type = None
+
+    if python_type is UUID:
+        try:
+            return UUID(value)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Invalid payment ID format.",
+            ) from exc
+
+    if python_type is int:
+        try:
+            return int(value)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Invalid payment ID format.",
+            ) from exc
+
+    return value
+
+
+# ---------------------------------------------------------------------------
+# Serialization
+# ---------------------------------------------------------------------------
+
+def _serialize_value(value: Any) -> Any:
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
+
+
+def _serialize_payment(payment: Any) -> dict[str, Any]:
+    columns = _columns()
+    result: dict[str, Any] = {}
+
+    for name in columns:
+        if name.lower() in SENSITIVE_FIELD_NAMES:
+            continue
+        try:
+            result[name] = _serialize_value(getattr(payment, name, None))
+        except Exception:
+            logger.warning("Could not serialize Payment field %s", name, exc_info=True)
+
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Ownership & State Transition Helpers
+# ---------------------------------------------------------------------------
+
+def _owned_payment_query(db: Session, current_user: Any):
+    columns = _columns()
+    authenticated_id = _user_id(current_user)
+
+    direct_owner = _find_column(
+        columns,
+        ("user_id", "passenger_id", "customer_id", "owner_id"),
+    )
+    if direct_owner:
+        return db.query(Payment).filter(
+            getattr(Payment, direct_owner) == authenticated_id
+        )
+
+    booking_id_field = _find_column(columns, ("booking_id",))
+    if booking_id_field is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Payment ownership cannot be verified.",
+        )
+
+    booking_columns = _model_columns(Booking)
+    booking_owner = _find_column(
+        booking_columns,
+        ("user_id", "passenger_id", "customer_id"),
+    )
+    if booking_owner is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The Booking model has no supported ownership field.",
+        )
+
+    booking_pk = _primary_key_for_model(Booking)
+    return (
+        db.query(Payment)
+        .join(
+            Booking,
+            getattr(Payment, booking_id_field) == getattr(Booking, booking_pk),
+        )
+        .filter(getattr(Booking, booking_owner) == authenticated_id)
+    )
+
+
+def _get_owned_payment(db: Session, current_user: Any, payment_id: str):
+    columns = _columns()
+    pk_name = _primary_key_name(columns)
+    pk_column = getattr(Payment, pk_name)
+    normalized_id = _parse_payment_id(payment_id, pk_column)
+
+    try:
+        payment = (
+            _owned_payment_query(db, current_user)
+            .filter(pk_column == normalized_id)
+            .first()
+        )
+    except SQLAlchemyError as exc:
+        logger.exception("Database error retrieving payment")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not retrieve payment.",
+        ) from exc
+
+    if payment is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Payment not found.",
+        )
+    return payment
+
+
+def _apply_status_filter(query: Any, columns: dict[str, Any], requested_status: str | None):
+    if requested_status is None:
+        return query
+
+    normalized = _validate_payment_status(requested_status)
+    status_name = _find_column(columns, ("status", "payment_status"))
+    if status_name is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Payment status filtering is not supported.",
+        )
+
+    column = columns[status_name]
+    return query.filter(column == _normalize_enum(column, normalized))
+
+
+def _mark_payment_and_booking_paid(
+    db: Session,
+    payment: Any,
+    provider_ref: str | None = None,
+) -> None:
+    """Idempotently transition Payment -> successful and Booking -> CONFIRMED."""
+    pay_cols = _columns()
+    book_cols = _model_columns(Booking)
+
+    status_col = _required_column(pay_cols, ("status", "payment_status"), "payment status")
+    current_status = getattr(payment, status_col, None)
+    current_status_str = str(getattr(current_status, "value", current_status)).lower()
+
+    if current_status_str == "successful":
+        return  # Already processed (idempotent)
+
+    now = datetime.now(timezone.utc)
+    _set_column_value(payment, pay_cols, status_col, "successful")
+    _set_column_value(payment, pay_cols, _find_column(pay_cols, ("paid_at", "completed_at", "updated_at")), now)
+    _set_column_value(payment, pay_cols, _find_column(pay_cols, ("updated_at",)), now)
+
+    if provider_ref:
+        _set_column_value(
+            payment,
+            pay_cols,
+            _find_column(pay_cols, ("provider_reference", "external_reference", "gateway_ref")),
+            provider_ref,
+        )
+
+    booking_id_col = _find_column(pay_cols, ("booking_id",))
+    if booking_id_col:
+        booking_id = getattr(payment, booking_id_col, None)
+        if booking_id is not None:
+            booking_pk = _primary_key_for_model(Booking)
+            booking = (
+                db.query(Booking)
+                .filter(getattr(Booking, booking_pk) == booking_id)
+                .first()
+            )
+            if booking is not None:
+                book_status_col = _find_column(book_cols, ("status", "booking_status"))
+                if book_status_col:
+                    # Preserve uppercase/lowercase enum convention on Booking
+                    col_obj = book_cols[book_status_col]
+                    enum_cls = getattr(col_obj.property.columns[0].type, "enum_class", None)
+                    target_val = "CONFIRMED"
+                    if enum_cls is not None:
+                        for m in enum_cls:
+                            if str(m.value).lower() in ("confirmed", "paid"):
+                                target_val = m
+                                break
+                    setattr(booking, book_status_col, target_val)
+                _set_column_value(booking, book_cols, _find_column(book_cols, ("updated_at",)), now)
+
+
+def _create_provider_checkout(
+    *,
+    tx_ref: str,
+    amount: Decimal,
+    currency: str,
+    payment_method: str,
+    customer_name: str,
+    customer_phone: str,
+    customer_email: str | None,
+    return_url: str | None,
+) -> str | None:
+    """
+    Create a checkout session with Chapa when CHAPA_SECRET_KEY is configured,
+    or return a local/sandbox checkout URL for testing.
+    """
+    chapa_secret = os.getenv("CHAPA_SECRET_KEY", "").strip()
+    callback_url = os.getenv("PAYMENT_WEBHOOK_URL", "").strip()
+
+    if payment_method == "mock" or not chapa_secret:
+        base_url = os.getenv("APP_PUBLIC_URL", "http://localhost:8000").rstrip("/")
+        return f"{base_url}/api/v1/payments/verify/{tx_ref}?sandbox=true"
+
+    parts = customer_name.strip().split(" ", 1)
+    first_name = parts[0]
+    last_name = parts[1] if len(parts) > 1 else "Passenger"
+
+    payload: dict[str, Any] = {
+        "amount": f"{amount:.2f}",
+        "currency": currency,
+        "first_name": first_name,
+        "last_name": last_name,
+        "phone_number": customer_phone,
+        "tx_ref": tx_ref,
+        "customization": {
+            "title": "SmartTrip Ethiopia",
+            "description": f"Bus ticket booking {tx_ref}",
+        },
+    }
+    if customer_email:
+        payload["email"] = customer_email
+    if callback_url:
+        payload["callback_url"] = callback_url
+    if return_url:
+        payload["return_url"] = return_url
+
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.post(
+                "https://api.chapa.co/v1/transaction/initialize",
+                json=payload,
+                headers={"Authorization": f"Bearer {chapa_secret}"},
+            )
+            data = resp.json()
+            if resp.status_code >= 400 or data.get("status") != "success":
+                logger.error("Gateway initialization failed: %s", data)
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="Payment gateway initialization failed.",
+                )
+            return data.get("data", {}).get("checkout_url")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Error communicating with payment gateway")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to reach payment gateway.",
+        ) from exc
+
+
+def _verify_with_provider(tx_ref: str) -> tuple[bool, str | None]:
+    """Verify transaction status directly with the payment gateway."""
+    chapa_secret = os.getenv("CHAPA_SECRET_KEY", "").strip()
+    if not chapa_secret:
+        return False, None
+
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.get(
+                f"https://api.chapa.co/v1/transaction/verify/{tx_ref}",
+                headers={"Authorization": f"Bearer {chapa_secret}"},
+            )
+            data = resp.json()
+            tx_data = data.get("data") or {}
+            if (
+                resp.status_code == 200
+                and data.get("status") == "success"
+                and str(tx_data.get("status", "")).lower() == "success"
+            ):
+                return True, str(tx_data.get("reference") or tx_ref)
+            return False, None
+    except Exception:
+        logger.exception("Gateway verification error for tx_ref=%s", tx_ref)
+        return False, None
+
+
+# ---------------------------------------------------------------------------
+# POST /payments/initiate
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/initiate",
+    status_code=status.HTTP_201_CREATED,
+    summary="Initiate payment for a booking",
+)
+def initiate_payment(
+    payload: PaymentInitiateRequest,
+    db: Session = Depends(get_db),
+    current_user: Any = Depends(get_current_user),
+):
+    """Create a pending payment record and return checkout details."""
+    authenticated_id = _user_id(current_user)
+    book_cols = _model_columns(Booking)
+    pay_cols = _columns()
+
+    booking_pk = _primary_key_for_model(Booking)
+    booking = (
+        db.query(Booking)
+        .filter(getattr(Booking, booking_pk) == payload.booking_id)
+        .first()
+    )
+    if booking is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Booking not found.",
+        )
+
+    booking_owner_col = _find_column(book_cols, ("user_id", "passenger_id", "customer_id"))
+    if booking_owner_col and getattr(booking, booking_owner_col, None) != authenticated_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Booking not found.",
+        )
+
+    book_status_col = _find_column(book_cols, ("status", "booking_status"))
+    if book_status_col:
+        raw_b_status = getattr(booking, book_status_col, None)
+        b_status_str = str(getattr(raw_b_status, "value", raw_b_status)).lower()
+        if b_status_str in ("confirmed", "paid"):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This booking has already been paid.",
+            )
+        if b_status_str in ("cancelled", "expired"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cannot pay for a {b_status_str} booking.",
+            )
+
+    amount_col = _required_column(
+        book_cols,
+        ("total_amount", "estimated_total", "amount", "total_price", "fare_total"),
+        "booking amount",
+    )
+    raw_amount = getattr(booking, amount_col, None)
+    if raw_amount is None or Decimal(str(raw_amount)) <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid booking amount.",
+        )
+    amount = Decimal(str(raw_amount))
+
+    currency_col = _find_column(book_cols, ("currency",))
+    currency = str(getattr(booking, currency_col, None) or "ETB")
+
+    tx_ref = f"ST-PAY-{uuid.uuid4().hex[:12].upper()}"
+    now = datetime.now(timezone.utc)
+
+    payment = Payment()
+    pk_name = _primary_key_name(pay_cols)
+    try:
+        if pay_cols[pk_name].property.columns[0].type.python_type is UUID:
+            setattr(payment, pk_name, uuid.uuid4())
+    except Exception:
+        pass
+
+    _set_column_value(payment, pay_cols, _find_column(pay_cols, ("booking_id",)), payload.booking_id)
+    _set_column_value(
+        payment,
+        pay_cols,
+        _find_column(pay_cols, ("user_id", "passenger_id", "customer_id", "owner_id")),
+        authenticated_id,
+    )
+    _set_column_value(
+        payment,
+        pay_cols,
+        _required_column(
+            pay_cols,
+            ("reference", "tx_ref", "transaction_reference", "payment_reference"),
+            "payment reference",
+        ),
+        tx_ref,
+    )
+    _set_column_value(
+        payment,
+        pay_cols,
+        _required_column(pay_cols, ("amount", "total_amount"), "payment amount"),
+        amount,
+    )
+    _set_column_value(payment, pay_cols, _find_column(pay_cols, ("currency",)), currency)
+    _set_column_value(
+        payment,
+        pay_cols,
+        _find_column(pay_cols, ("payment_method", "method", "provider")),
+        payload.payment_method,
+    )
+    _set_column_value(
+        payment,
+        pay_cols,
+        _required_column(pay_cols, ("status", "payment_status"), "payment status"),
+        "pending",
+    )
+    _set_column_value(payment, pay_cols, _find_column(pay_cols, ("created_at",)), now)
+    _set_column_value(payment, pay_cols, _find_column(pay_cols, ("initiated_at",)), now)
+    _set_column_value(payment, pay_cols, _find_column(pay_cols, ("updated_at",)), now)
+
+    name_col = _find_column(book_cols, ("passenger_name", "full_name"))
+    passenger_name = str(getattr(booking, name_col, None) or "Passenger") if name_col else "Passenger"
+    phone_col = _find_column(book_cols, ("passenger_phone", "phone_number"))
+    passenger_phone = str(getattr(booking, phone_col, None) or "") if phone_col else ""
+    email_col = _find_column(book_cols, ("passenger_email", "email"))
+    passenger_email = getattr(booking, email_col, None) if email_col else None
+
+    checkout_url = _create_provider_checkout(
+        tx_ref=tx_ref,
+        amount=amount,
+        currency=currency,
+        payment_method=payload.payment_method,
+        customer_name=passenger_name,
+        customer_phone=passenger_phone,
+        customer_email=passenger_email,
+        return_url=payload.return_url,
+    )
+
+    _set_column_value(payment, pay_cols, _find_column(pay_cols, ("checkout_url",)), checkout_url)
+
+    try:
+        db.add(payment)
+        db.commit()
+        db.refresh(payment)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Database error creating payment")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not initiate payment.",
+        ) from exc
+
+    return {
+        "tx_ref": tx_ref,
+        "checkout_url": checkout_url,
+        "payment": _serialize_payment(payment),
+    }
+
+
+# ---------------------------------------------------------------------------
+# GET /payments/verify/{tx_ref}
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/verify/{tx_ref}",
+    summary="Verify a payment transaction by reference",
+)
+def verify_payment(
+    tx_ref: str,
+    sandbox: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    current_user: Any = Depends(get_current_user),
+):
+    """Verify payment status server-side and confirm the booking when successful."""
+    pay_cols = _columns()
+    ref_col_name = _required_column(
+        pay_cols,
+        ("reference", "tx_ref", "transaction_reference", "payment_reference"),
+        "payment reference",
+    )
+
+    payment = (
+        _owned_payment_query(db, current_user)
+        .filter(getattr(Payment, ref_col_name) == tx_ref.strip())
+        .first()
+    )
+    if payment is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Payment transaction not found.",
+        )
+
+    status_col = _required_column(pay_cols, ("status", "payment_status"), "payment status")
+    current_status = str(getattr(getattr(payment, status_col, None), "value", getattr(payment, status_col, None))).lower()
+
+    if current_status != "successful":
+        allow_sandbox = os.getenv("ENVIRONMENT", "development").lower() == "development"
+        if sandbox and allow_sandbox:
+            verified, provider_ref = True, f"SANDBOX-{tx_ref}"
+        else:
+            verified, provider_ref = _verify_with_provider(tx_ref.strip())
+
+        if verified:
+            try:
+                _mark_payment_and_booking_paid(db, payment, provider_ref=provider_ref)
+                db.commit()
+                db.refresh(payment)
+            except SQLAlchemyError as exc:
+                db.rollback()
+                logger.exception("Database error confirming payment tx_ref=%s", tx_ref)
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Could not finalize payment confirmation.",
+                ) from exc
+
+    return {
+        "tx_ref": tx_ref,
+        "payment": _serialize_payment(payment),
+    }
+
+
+# ---------------------------------------------------------------------------
+# POST /payments/webhook
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/webhook",
+    summary="Receive signed payment provider webhook",
+)
+async def payment_webhook(
+    request: Request,
+    chapa_signature: str | None = Header(default=None, alias="Chapa-Signature"),
+    x_chapa_signature: str | None = Header(default=None, alias="x-chapa-signature"),
+    db: Session = Depends(get_db),
+):
+    """Handle provider webhook callbacks with HMAC signature verification."""
+    raw_body = await request.body()
+    webhook_secret = os.getenv("CHAPA_WEBHOOK_SECRET", "").strip()
+
+    if webhook_secret:
+        received_sig = (x_chapa_signature or chapa_signature or "").strip()
+        expected_sig = hmac.new(
+            webhook_secret.encode("utf-8"),
+            raw_body,
+            hashlib.sha256,
+        ).hexdigest()
+        if not received_sig or not hmac.compare_digest(received_sig, expected_sig):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid webhook signature.",
+            )
+
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid JSON payload.",
+        ) from exc
+
+    tx_ref = str(payload.get("tx_ref") or payload.get("reference") or "").strip()
+    if not tx_ref:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing transaction reference.",
+        )
+
+    pay_cols = _columns()
+    ref_col_name = _required_column(
+        pay_cols,
+        ("reference", "tx_ref", "transaction_reference", "payment_reference"),
+        "payment reference",
+    )
+
+    payment = (
+        db.query(Payment)
+        .filter(getattr(Payment, ref_col_name) == tx_ref)
+        .first()
+    )
+    if payment is None:
+        return {"received": True, "matched": False}
+
+    verified, provider_ref = _verify_with_provider(tx_ref)
+    if verified:
+        try:
+            _mark_payment_and_booking_paid(db, payment, provider_ref=provider_ref)
+            db.commit()
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.exception("Database error in webhook for tx_ref=%s", tx_ref)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to update payment status.",
+            ) from exc
+
+    return {"received": True, "verified": verified}
+
+
+# ---------------------------------------------------------------------------
+# GET /payments
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "",
+    summary="List the authenticated user's payments",
+)
+def list_my_payments(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    payment_status: str | None = Query(
+        None,
+        alias="status",
+        description="Filter by payment status.",
+    ),
+    payment_method: str | None = Query(
+        None,
+        description="Filter by payment method.",
+    ),
+    db: Session = Depends(get_db),
+    current_user: Any = Depends(get_current_user),
+):
+    try:
+        columns = _columns()
+        query = _owned_payment_query(db, current_user)
+        query = _apply_status_filter(query, columns, payment_status)
+
+        method_name = _find_column(columns, ("payment_method", "method", "provider"))
+        if payment_method is not None:
+            if method_name is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Payment method filtering is unavailable.",
+                )
+            requested_method = payment_method.strip().lower()
+            if not requested_method or len(requested_method) > 50:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Invalid payment method filter.",
+                )
+            method_column = columns[method_name]
+            query = query.filter(
+                func.lower(func.cast(method_column, str)) == requested_method
+            )
+
+        total = query.count()
+        created_name = _find_column(columns, ("created_at", "initiated_at", "payment_date"))
+        if created_name:
+            query = query.order_by(getattr(Payment, created_name).desc())
+        else:
+            pk_name = _primary_key_name(columns)
+            query = query.order_by(getattr(Payment, pk_name).desc())
+
+        payments = query.offset((page - 1) * page_size).limit(page_size).all()
+
+        return {
+            "items": [_serialize_payment(payment) for payment in payments],
+            "pagination": {
+                "page": page,
+                "page_size": page_size,
+                "total_items": total,
+                "total_pages": ((total + page_size - 1) // page_size if total else 0),
+            },
+        }
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        logger.exception("Database error listing payments")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not retrieve payment history.",
+        ) from exc
+
+
+# ---------------------------------------------------------------------------
+# GET /payments/summary
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/summary",
+    summary="Get payment summary",
+)
+def get_payment_summary(
+    db: Session = Depends(get_db),
+    current_user: Any = Depends(get_current_user),
+):
+    try:
+        query = _owned_payment_query(db, current_user)
+        columns = _columns()
+        total = query.count()
+
+        state_name = _find_column(columns, ("status", "payment_status"))
+        if state_name is None:
+            return {"total_payments": total, "status_breakdown": {}}
+
+        state_column = getattr(Payment, state_name)
+        rows = query.with_entities(state_column, func.count()).group_by(state_column).all()
+
+        breakdown = {}
+        for state_value, count in rows:
+            normalized_state = getattr(state_value, "value", state_value)
+            breakdown[str(normalized_state)] = int(count)
+
+        return {"total_payments": total, "status_breakdown": breakdown}
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        logger.exception("Database error generating payment summary")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not generate payment summary.",
+        ) from exc
+
+
+# ---------------------------------------------------------------------------
+# GET /payments/{payment_id}
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/{payment_id}",
+    summary="Get payment details",
+)
+def get_my_payment(
+    payment_id: str,
+    db: Session = Depends(get_db),
+    current_user: Any = Depends(get_current_user),
+):
+    payment = _get_owned_payment(db, current_user, payment_id)
+    return {"payment": _serialize_payment(payment)}

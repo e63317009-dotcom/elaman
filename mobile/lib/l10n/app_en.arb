@@ -1,0 +1,77 @@
+{
+  "@@locale": "en",
+  "appTitle": "SmartTrip Ethiopia",
+  "homeHeadline": "Intercity trips across Ethiopia",
+  "homeSubtitle": "View multiple departures from one origin and check each bus turn.",
+  "selectOrigin": "Select origin station / city",
+  "allOrigins": "All origins",
+  "availableTripsAndTurns": "Available trips & turns",
+  "originDeparturesCount": "{origin} departures ({count})",
+  "@originDeparturesCount": {
+    "placeholders": {
+      "origin": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "originQueueSummary": "{origin} · {count, plural, =1{1 bus} other{{count} buses}} in departure queue",
+  "@originQueueSummary": {
+    "placeholders": {
+      "origin": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "nextTurnBanner": "Next turn: #{turn} → {destination} at {departureTime}",
+  "@nextTurnBanner": {
+    "placeholders": {
+      "turn": { "type": "int" },
+      "destination": { "type": "String" },
+      "departureTime": { "type": "String" }
+    }
+  },
+  "turnOfFromOrigin": "Turn #{turn} of {total} from {origin}",
+  "@turnOfFromOrigin": {
+    "placeholders": {
+      "turn": { "type": "int" },
+      "total": { "type": "int" },
+      "origin": { "type": "String" }
+    }
+  },
+  "nextTurnBadge": "NEXT TURN",
+  "departureLabel": "Departure: {time}",
+  "@departureLabel": {
+    "placeholders": {
+      "time": { "type": "String" }
+    }
+  },
+  "fareLabel": "Fare",
+  "availableSeatsLabel": "Available seats",
+  "seatsLeftCount": "{count, plural, =1{1 seat left} other{{count} seats left}}",
+  "@seatsLeftCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "soldOutLabel": "Sold out",
+  "selectSeatsAndDetails": "Select seats & details",
+  "searchHint": "Search city, route, bus operator or status",
+  "refreshTrips": "Refresh trips",
+  "accountTooltip": "Account",
+  "signInTooltip": "Sign in",
+  "clearSearchAndFilter": "Clear search & filter",
+  "clearFilters": "Clear filters",
+  "findingTrips": "Finding your trips...",
+  "connectingBackend": "Connecting to SmartTrip Ethiopia",
+  "unableToLoadTripsTitle": "Unable to load trips",
+  "unableToLoadTripsMessage": "Unable to load trips: {error}",
+  "@unableToLoadTripsMessage": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "tryAgain": "Try again",
+  "noMatchingTripsTitle": "No matching trips",
+  "noTripsAvailableTitle": "No trips available",
+  "noMatchingTripsMessage": "Try a different city, route, bus operator, or origin filter.",
+  "noTripsAvailableMessage": "There are no trips to display right now. Please check again later.",
+  "signedInSnackBar": "Signed in to SmartTrip Ethiopia."
+}

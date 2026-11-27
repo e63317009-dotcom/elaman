@@ -1,0 +1,77 @@
+{
+  "@@locale": "ti",
+  "appTitle": "ስማርትትሪፕ ኢትዮጵያ",
+  "homeHeadline": "ኣብ ኢትዮጵያ ካብ ከተማ ናብ ከተማ ዝግበር ጉዕዞታት",
+  "homeSubtitle": "ካብ ሓደ መበገሲ ዝብገሳ ብዙሓት ኣውቶቡሳትን ተራ ነፍሲ ወከፈንን ይርኣዩ።",
+  "selectOrigin": "መበገሲ ከተማ / መደበር ይምረጹ",
+  "allOrigins": "ኩሎም መበገሲታት",
+  "availableTripsAndTurns": "ዘለዉ ጉዕዞታትን ተራታትን",
+  "originDeparturesCount": "ካብ {origin} ዝብገሱ ({count})",
+  "@originDeparturesCount": {
+    "placeholders": {
+      "origin": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "originQueueSummary": "{origin} · ኣብ ሰልፊ መበገሲ {count, plural, =1{1 ኣውቶቡስ} other{{count} ኣውቶቡሳት}} ኣለዋ",
+  "@originQueueSummary": {
+    "placeholders": {
+      "origin": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "nextTurnBanner": "ቀጻሊ ተራ፡ #{turn} → {destination} ብሰዓት {departureTime}",
+  "@nextTurnBanner": {
+    "placeholders": {
+      "turn": { "type": "int" },
+      "destination": { "type": "String" },
+      "departureTime": { "type": "String" }
+    }
+  },
+  "turnOfFromOrigin": "ካብ {origin} {turn}ይ ተራ (ካብ {total})",
+  "@turnOfFromOrigin": {
+    "placeholders": {
+      "turn": { "type": "int" },
+      "total": { "type": "int" },
+      "origin": { "type": "String" }
+    }
+  },
+  "nextTurnBadge": "ቀጻሊ ተራ",
+  "departureLabel": "ሰዓት መበገሲ፡ {time}",
+  "@departureLabel": {
+    "placeholders": {
+      "time": { "type": "String" }
+    }
+  },
+  "fareLabel": "ዋጋ ቲኬት",
+  "availableSeatsLabel": "ክፉት መንበር",
+  "seatsLeftCount": "{count, plural, =1{1 መንበር ተሪፉ} other{{count} መናብር ተሪፎም}}",
+  "@seatsLeftCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "soldOutLabel": "ተወዲኡ",
+  "selectSeatsAndDetails": "መንበርን ዝርዝርን ምረጽ",
+  "searchHint": "ከተማ፣ መስመር፣ ትካል ኣውቶቡስ ወይ ኩነታት ድለ",
+  "refreshTrips": "ጉዕዞታት ኣሐድስ",
+  "accountTooltip": "ሕሳብ",
+  "signInTooltip": "እቶ",
+  "clearSearchAndFilter": "ድላይን መጽረይን ኣጽሪ",
+  "clearFilters": "መጽረይቲ ኣጽሪ",
+  "findingTrips": "ጉዕዞታት ይደለዩ ኣለዉ...",
+  "connectingBackend": "ምስ ስማርትትሪፕ ኢትዮጵያ ይተሓሓዝ ኣሎ",
+  "unableToLoadTripsTitle": "ጉዕዞታት ምጽዓን ኣይተኻእለን",
+  "unableToLoadTripsMessage": "ጉዕዞታት ምጽዓን ኣይተኻእለን፡ {error}",
+  "@unableToLoadTripsMessage": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "tryAgain": "ዳግማይ ፈትን",
+  "noMatchingTripsTitle": "ዝሰማማዕ ጉዕዞ የለን",
+  "noTripsAvailableTitle": "ዝኾነ ጉዕዞ የለን",
+  "noMatchingTripsMessage": "ካልእ ከተማ፣ መስመር፣ ትካል ኣውቶቡስ ወይ መበገሲ መጽረይ ይፈትኑ።",
+  "noTripsAvailableMessage": "ኣብዚ ሕጂ እዋን ዝረኣዩ ጉዕዞታት የለዉን። በጃኹም ጸኒሕኩም ዳግማይ ርኣዩ።",
+  "signedInSnackBar": "ናብ ስማርትትሪፕ ኢትዮጵያ ኣቲኹም ኣለኹም።"
+}

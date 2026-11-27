@@ -1,0 +1,5 @@
+2026-10-22 07:46:49 INFO:     Started server process [3392]
+2026-10-22 07:46:49 INFO:     Waiting for application startup.
+2026-10-22 07:46:49 2026-10-22 07:46:49,224 | INFO | smarttrip.api | Starting SmartTrip Ethiopia API version=1.0.0 environment=development
+2026-10-22 07:46:49 INFO:     Application startup complete.
+2026-10-22 07:46:49 INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)

@@ -1,0 +1,9 @@
+========== lib\models\trip.dart ==========
+
+========== lib\widgets\trip_card.dart ==========
+
+========== lib\services\transport_service.dart ==========
+
+========== lib\screens\trip_details_screen.dart ==========
+
+========== lib\screens\home_screen.dart ==========

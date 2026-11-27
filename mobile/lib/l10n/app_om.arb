@@ -1,0 +1,77 @@
+{
+  "@@locale": "om",
+  "appTitle": "SmartTrip Itoophiyaa",
+  "homeHeadline": "Imala magaalaa gara magaalaa Itoophiyaa keessaa",
+  "homeSubtitle": "Konkolaattota bakka ka'umsaa tokkoo ka'an baay'ee fi dabaree isaanii ilaalaa.",
+  "selectOrigin": "Magaalaa / buufata ka'umsaa filadhaa",
+  "allOrigins": "Ka'umsa hundaa",
+  "availableTripsAndTurns": "Imalawwanii fi dabareewwan jiran",
+  "originDeparturesCount": "Ka'umsa {origin} ({count})",
+  "@originDeparturesCount": {
+    "placeholders": {
+      "origin": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "originQueueSummary": "{origin} · Tarree ka'umsaa keessatti {count, plural, =1{konkolaataa 1} other{konkolaattota {count}}} jiru",
+  "@originQueueSummary": {
+    "placeholders": {
+      "origin": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "nextTurnBanner": "Dabaree itti aanu: #{turn} → {destination} sa'aatii {departureTime}",
+  "@nextTurnBanner": {
+    "placeholders": {
+      "turn": { "type": "int" },
+      "destination": { "type": "String" },
+      "departureTime": { "type": "String" }
+    }
+  },
+  "turnOfFromOrigin": "Dabaree #{turn} kan {total} ({origin} irraa)",
+  "@turnOfFromOrigin": {
+    "placeholders": {
+      "turn": { "type": "int" },
+      "total": { "type": "int" },
+      "origin": { "type": "String" }
+    }
+  },
+  "nextTurnBadge": "DABAREE ITTI AANU",
+  "departureLabel": "Yeroo ka'umsaa: {time}",
+  "@departureLabel": {
+    "placeholders": {
+      "time": { "type": "String" }
+    }
+  },
+  "fareLabel": "Kaffaltii",
+  "availableSeatsLabel": "Teessoo jiru",
+  "seatsLeftCount": "{count, plural, =1{Teessoo 1 haftee jira} other{Teessoo {count} haftee jira}}",
+  "@seatsLeftCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "soldOutLabel": "Xumurameera",
+  "selectSeatsAndDetails": "Teessoo fi ibsa filadhaa",
+  "searchHint": "Magaalaa, sarara, dhaabbata atoobisii ykn haala barbaadi",
+  "refreshTrips": "Imala haaromsi",
+  "accountTooltip": "Herrega",
+  "signInTooltip": "Seeni",
+  "clearSearchAndFilter": "Barbaacha fi calaltuu haqi",
+  "clearFilters": "Calaltuu haqi",
+  "findingTrips": "Imala barbaadaa jira...",
+  "connectingBackend": "SmartTrip Itoophiyaa waliin wal qunnamaa jira",
+  "unableToLoadTripsTitle": "Imala fe'uu hin dandeenye",
+  "unableToLoadTripsMessage": "Imala fe'uu hin dandeenye: {error}",
+  "@unableToLoadTripsMessage": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "tryAgain": "Irra deebi'ii yaali",
+  "noMatchingTripsTitle": "Imalli walsimu hin jiru",
+  "noTripsAvailableTitle": "Imalli jiru hin jiru",
+  "noMatchingTripsMessage": "Magaalaa, sarara, dhaabbata atoobisii ykn calaltuu ka'umsaa biraa yaalaa.",
+  "noTripsAvailableMessage": "Yeroo ammaa imala agarsiifamu hin jiru. Maaloo booda irra deebi'ii ilaalaa.",
+  "signedInSnackBar": "Gara SmartTrip Itoophiyaa seenaniittu."
+}

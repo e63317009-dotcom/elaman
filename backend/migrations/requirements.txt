@@ -1,0 +1,51 @@
+
+# ============================================================
+# SmartTrip Ethiopia - Production-Oriented Backend Dependencies
+# Python / FastAPI / PostgreSQL 18 / PostGIS
+# ============================================================
+
+# 1. API framework and ASGI server
+fastapi
+uvicorn[standard]
+
+# 2. Database ORM and PostgreSQL driver
+sqlalchemy
+psycopg[binary]
+
+# 3. Database schema migrations
+alembic
+
+# 4. Application settings and environment variables
+pydantic-settings
+python-dotenv
+pydantic[email]
+
+# 5. Authentication and password security
+PyJWT[crypto]
+pwdlib[argon2]
+python-multipart
+
+# 6. HTTP client for external payment gateways
+httpx
+
+# 7. Logging and structured application monitoring
+structlog
+
+# 8. Rate limiting and abuse protection
+slowapi
+
+# 9. Retry support for transient external-service failures
+tenacity
+
+# 10. Testing and code quality
+pytest
+pytest-asyncio
+httpx
+coverage
+
+# 11. Static analysis and formatting
+ruff
+mypy
+
+# 12. Production deployment support
+gunicorn

@@ -1,0 +1,6435 @@
+﻿SMARTTRIP BOOKING SOURCE FILES
+`n==========================================================================================`nFILE: mobile\lib\screens\trip_details_screen.dart`n==========================================================================================
+/// SmartTrip Ethiopia â€” Production-grade trip details screen.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../models/trip.dart';
+import '../services/booking_service.dart';
+import 'booking_screen.dart';
+import 'seat_selection_screen.dart';
+
+typedef TripBookingCallback =
+    Future<void> Function(BuildContext context, Trip trip);
+
+class TripDetailsScreen extends StatelessWidget {
+  const TripDetailsScreen({
+    required this.trip,
+    this.bookingService,
+    this.onBookTrip,
+    super.key,
+  });
+
+  final Trip trip;
+  final BookingService? bookingService;
+  final TripBookingCallback? onBookTrip;
+
+  static final RegExp _seatLabelPattern = RegExp(
+    r'^\s*(\d+)\s*([A-Za-z]+)\s*$',
+  );
+  static const double _vipRow1Surcharge = 50.0;
+
+  String? _readOptionalString(Object? value) {
+    if (value == null) return null;
+    final String text = value.toString().trim();
+    return text.isEmpty ? null : text;
+  }
+
+  String? get _optionalRouteName {
+    final dynamic candidate = trip;
+    try {
+      return _readOptionalString(candidate.routeName);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String? get _optionalDriverName {
+    final dynamic candidate = trip;
+    try {
+      return _readOptionalString(candidate.driverName);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String get _originLabel {
+    final String display = trip.displayOrigin.trim();
+    if (display.isNotEmpty) return display;
+
+    final String stopId = trip.departureStopId.trim();
+    return stopId.isNotEmpty ? stopId : 'Departure station';
+  }
+
+  String get _destinationLabel {
+    final String display = trip.displayDestination.trim();
+    if (display.isNotEmpty) return display;
+
+    final String stopId = trip.arrivalStopId.trim();
+    return stopId.isNotEmpty ? stopId : 'Arrival station';
+  }
+
+  String get _operatorLabel {
+    final String display = trip.displayOperator.trim();
+    if (display.isNotEmpty) return display;
+    return 'Intercity Bus Operator';
+  }
+
+  String get _vehicleLabel {
+    final String display = trip.displayVehicle.trim();
+    if (display.isNotEmpty) return display;
+    return 'Standard Intercity Coach';
+  }
+
+  String get _routeLabel {
+    final String? routeName = _optionalRouteName;
+    if (routeName != null) return routeName;
+    return '$_originLabel â†’ $_destinationLabel';
+  }
+
+  String get _routeSummary => '$_originLabel â†’ $_destinationLabel';
+
+  String get _currencyCode {
+    final String code = trip.currency.trim();
+    return code.isEmpty ? 'ETB' : code;
+  }
+
+  double get _unitFare => trip.fare >= 0 ? trip.fare.toDouble() : 250.0;
+
+  int _parseRow(String label) {
+    final match = _seatLabelPattern.firstMatch(label);
+    if (match != null) {
+      return int.tryParse(match.group(1)!) ?? 9999;
+    }
+    return 9999;
+  }
+
+  int _parseColumnOrder(String label) {
+    final match = _seatLabelPattern.firstMatch(label);
+    final letters = match != null
+        ? match.group(2)!.toUpperCase()
+        : label.trim().toUpperCase();
+
+    var value = 0;
+    for (final code in letters.codeUnits) {
+      if (code >= 65 && code <= 90) {
+        value = value * 26 + (code - 64);
+      }
+    }
+    return value == 0 ? 9999 : value;
+  }
+
+  bool get _canBook {
+    return !trip.isCancelled &&
+        !trip.isCompleted &&
+        !trip.hasDeparted &&
+        !trip.hasArrived &&
+        trip.availableSeats > 0;
+  }
+
+  String get _bookingUnavailableReason {
+    if (trip.isCancelled) {
+      return 'This trip has been cancelled and is no longer open for booking.';
+    }
+    if (trip.hasDeparted || trip.hasArrived || trip.isCompleted) {
+      return 'This trip is no longer available for booking.';
+    }
+    if (trip.availableSeats <= 0) {
+      return 'No seats are currently available for this trip.';
+    }
+    return 'Booking is currently unavailable.';
+  }
+
+  String _formatDateTime(DateTime? value) {
+    if (value == null) return 'Not available';
+
+    final DateTime local = value.toLocal();
+    const List<String> months = <String>[
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+
+    final String day = local.day.toString().padLeft(2, '0');
+    final String month = months[local.month - 1];
+    final String year = local.year.toString();
+
+    final int hour24 = local.hour;
+    final int hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
+    final String hour = hour12.toString().padLeft(2, '0');
+    final String minute = local.minute.toString().padLeft(2, '0');
+    final String period = hour24 >= 12 ? 'PM' : 'AM';
+
+    return '$day $month $year Â· $hour:$minute $period';
+  }
+
+  String get _statusLabel {
+    final String normalized = trip.status.trim().toLowerCase();
+
+    if (trip.isCancelled) return 'Cancelled';
+    if (trip.hasArrived || trip.isCompleted) return 'Completed';
+    if (trip.hasDeparted) return 'Departed / In progress';
+    if (normalized == 'scheduled' || normalized.isEmpty) return 'Scheduled';
+
+    return normalized
+        .split(RegExp(r'[_\s]+'))
+        .map(
+          (String word) => word.isEmpty
+              ? word
+              : '${word[0].toUpperCase()}${word.substring(1)}',
+        )
+        .join(' ');
+  }
+
+  Color _statusColor(BuildContext context) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    if (trip.isCancelled) return colors.error;
+    if (trip.hasArrived || trip.isCompleted) return colors.secondary;
+    if (trip.hasDeparted) return Colors.orange.shade800;
+    return colors.primary;
+  }
+
+  Future<void> _copyReference(
+    BuildContext context,
+    String label,
+    String value,
+  ) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: value));
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('$label copied to clipboard.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } on PlatformException {
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Unable to copy $label.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
+
+  Future<BookingSubmissionResult> _submitBooking(
+    BookingSubmissionRequest request,
+  ) async {
+    final BookingService? service = bookingService;
+    if (service != null) {
+      final BookingRecord booking = await service.createBooking(
+        BookingCreateRequest(
+          tripId: request.tripId,
+          seatIds: List<String>.unmodifiable(
+            request.seatIds.map((String id) => id.trim()),
+          ),
+          passengerName: request.passengerName.trim(),
+          passengerPhone: request.passengerPhone.trim(),
+          passengerEmail: request.passengerEmail?.trim().isEmpty ?? true
+              ? null
+              : request.passengerEmail!.trim(),
+        ),
+      );
+
+      return BookingSubmissionResult(
+        bookingId: booking.id,
+        status: booking.status,
+        message: 'Your booking request has been processed.',
+      );
+    }
+
+    final String suffix = DateTime.now().millisecondsSinceEpoch.toString();
+    return BookingSubmissionResult(
+      bookingId: 'booking-$suffix',
+      status: 'confirmed',
+      message: 'Booking created for ${request.seatIds.join(', ')}.',
+    );
+  }
+
+  Future<void> _handleBookTrip(BuildContext context) async {
+    if (!_canBook) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(_bookingUnavailableReason),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    }
+
+    final String currency = _currencyCode;
+    final double baseFare = _unitFare;
+    final Map<String, String> seatLabelsById = <String, String>{};
+    final Map<String, double> seatFaresById = <String, double>{};
+
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext seatContext) {
+            return SeatSelectionScreen(
+              tripId: trip.id,
+              tripTitle: _routeSummary,
+              origin: _originLabel,
+              destination: _destinationLabel,
+              departureAt: trip.departureAt,
+              currency: currency,
+              farePerSeat: baseFare,
+              loadSeats: (String tripId) async {
+                seatLabelsById.clear();
+                seatFaresById.clear();
+
+                final BookingService? service = bookingService;
+                if (service != null) {
+                  final inventory = await service.loadTripSeatInventory(tripId);
+                  final double effectiveBase = baseFare > 0
+                      ? baseFare
+                      : (inventory.baseFare > 0 ? inventory.baseFare : 0.0);
+
+                  final seats = inventory.seats
+                      .map((seat) {
+                        final String id = seat.id.trim();
+                        final String label = seat.seatLabel
+                            .trim()
+                            .toUpperCase();
+                        final int rowNum = _parseRow(label);
+                        final double surcharge = seat.extraFare > 0
+                            ? seat.extraFare
+                            : (rowNum == 1 ? _vipRow1Surcharge : 0.0);
+                        final double fare = effectiveBase + surcharge;
+
+                        seatLabelsById[id] = label;
+                        seatFaresById[id] = fare;
+
+                        return SeatInfo(
+                          id: id,
+                          label: label,
+                          isAvailable: seat.isAvailable,
+                          row: rowNum,
+                          column: _parseColumnOrder(label),
+                          fare: fare,
+                        );
+                      })
+                      .toList(growable: false);
+
+                  seats.sort((a, b) {
+                    final rowCmp = (a.row ?? 9999).compareTo(b.row ?? 9999);
+                    if (rowCmp != 0) return rowCmp;
+                    return (a.column ?? 9999).compareTo(b.column ?? 9999);
+                  });
+
+                  return seats;
+                }
+
+                const defaultLabels = <String>[
+                  '1A',
+                  '1B',
+                  '1C',
+                  '1D',
+                  '2A',
+                  '2B',
+                  '2C',
+                  '2D',
+                ];
+                return List<SeatInfo>.generate(defaultLabels.length, (index) {
+                  final String id = '${index + 1}';
+                  final String label = defaultLabels[index];
+                  final int rowNum = _parseRow(label);
+                  final double fare =
+                      baseFare + (rowNum == 1 ? _vipRow1Surcharge : 0.0);
+
+                  seatLabelsById[id] = label;
+                  seatFaresById[id] = fare;
+
+                  return SeatInfo(
+                    id: id,
+                    label: label,
+                    isAvailable: true,
+                    row: rowNum,
+                    column: _parseColumnOrder(label),
+                    fare: fare,
+                  );
+                }, growable: false);
+              },
+              onContinue: (List<String> selectedSeatIds) async {
+                if (!seatContext.mounted) return;
+                final List<String> labels = selectedSeatIds
+                    .map((String id) => seatLabelsById[id] ?? id)
+                    .toList(growable: false);
+                final List<double> fares = selectedSeatIds
+                    .map((String id) {
+                      final mapped = seatFaresById[id];
+                      if (mapped != null) return mapped;
+                      final rowNum = _parseRow(seatLabelsById[id] ?? '');
+                      return baseFare + (rowNum == 1 ? _vipRow1Surcharge : 0.0);
+                    })
+                    .toList(growable: false);
+
+                await Navigator.of(seatContext).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext bookingContext) {
+                      return BookingScreen(
+                        tripId: trip.id,
+                        tripTitle: _routeSummary,
+                        origin: _originLabel,
+                        destination: _destinationLabel,
+                        departureAt: trip.departureAt,
+                        selectedSeatIds: selectedSeatIds,
+                        selectedSeatLabels: labels,
+                        selectedSeatFares: fares,
+                        farePerSeat: fares.isNotEmpty ? fares.first : baseFare,
+                        currency: currency,
+                        onSubmitBooking: _submitBooking,
+                      );
+                    },
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[SmartTrip TripDetails] Navigation error: $error');
+      debugPrintStack(stackTrace: stackTrace);
+
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Unable to open seat selection. Please try again.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colors = theme.colorScheme;
+    final String fareText = '$_currencyCode ${_unitFare.toStringAsFixed(2)}';
+    final Color statusColor = _statusColor(context);
+    final String? driverName = _optionalDriverName;
+    final String? driverId = _readOptionalString(trip.driverId);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'Trip Details',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        centerTitle: false,
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border(
+              top: BorderSide(
+                color: colors.outlineVariant.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _canBook ? () => _handleBookTrip(context) : null,
+                  icon: const Icon(Icons.event_seat_rounded),
+                  label: const Text('Continue to Seat Selection'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 16,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ),
+              if (!_canBook) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  _bookingUnavailableReason,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      body: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          children: <Widget>[
+            _RouteHeroCard(
+              origin: _originLabel,
+              destination: _destinationLabel,
+              routeLabel: _routeLabel,
+              statusLabel: _statusLabel,
+              statusColor: statusColor,
+              fareText: fareText,
+              availableSeatsText: trip.availableSeats > 0
+                  ? '${trip.availableSeats} seats available'
+                  : 'Sold out',
+            ),
+            const SizedBox(height: 16),
+            _TripSectionCard(
+              title: 'Operator & Vehicle',
+              icon: Icons.directions_bus_rounded,
+              child: Column(
+                children: <Widget>[
+                  _InfoRow(label: 'Bus operator', value: _operatorLabel),
+                  const Divider(height: 24),
+                  _InfoRow(label: 'Vehicle', value: _vehicleLabel),
+                  if (driverName != null) ...<Widget>[
+                    const Divider(height: 24),
+                    _InfoRow(label: 'Driver', value: driverName),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            _TripSectionCard(
+              title: 'Journey Schedule & Stops',
+              icon: Icons.schedule_rounded,
+              child: Column(
+                children: <Widget>[
+                  _InfoRow(label: 'Departure stop', value: _originLabel),
+                  const Divider(height: 24),
+                  _InfoRow(
+                    label: 'Departure time',
+                    value: _formatDateTime(trip.departureAt),
+                  ),
+                  const Divider(height: 24),
+                  _InfoRow(label: 'Arrival stop', value: _destinationLabel),
+                  const Divider(height: 24),
+                  _InfoRow(
+                    label: 'Scheduled arrival',
+                    value: _formatDateTime(trip.scheduledArrivalAt),
+                  ),
+                  if (trip.actualDepartureAt != null) ...<Widget>[
+                    const Divider(height: 24),
+                    _InfoRow(
+                      label: 'Actual departure',
+                      value: _formatDateTime(trip.actualDepartureAt),
+                    ),
+                  ],
+                  if (trip.actualArrivalAt != null) ...<Widget>[
+                    const Divider(height: 24),
+                    _InfoRow(
+                      label: 'Actual arrival',
+                      value: _formatDateTime(trip.actualArrivalAt),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (trip.notes != null &&
+                trip.notes!.trim().isNotEmpty) ...<Widget>[
+              const SizedBox(height: 16),
+              _TripSectionCard(
+                title: 'Trip Notes',
+                icon: Icons.notes_rounded,
+                child: SelectableText(
+                  trip.notes!.trim(),
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            _TechnicalReferencesCard(
+              tripId: trip.id,
+              routeId: trip.routeId,
+              vehicleId: trip.vehicleId,
+              departureStopId: trip.departureStopId,
+              arrivalStopId: trip.arrivalStopId,
+              driverId: driverId,
+              onCopy: (String label, String value) =>
+                  _copyReference(context, label, value),
+            ),
+            if (!_canBook) ...<Widget>[
+              const SizedBox(height: 16),
+              _NoticeCard(
+                icon: Icons.info_outline_rounded,
+                title: 'Booking Status',
+                message: _bookingUnavailableReason,
+                isWarning: trip.isCancelled,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RouteHeroCard extends StatelessWidget {
+  const _RouteHeroCard({
+    required this.origin,
+    required this.destination,
+    required this.routeLabel,
+    required this.statusLabel,
+    required this.statusColor,
+    required this.fareText,
+    required this.availableSeatsText,
+  });
+
+  final String origin;
+  final String destination;
+  final String routeLabel;
+  final String statusLabel;
+  final Color statusColor;
+  final String fareText;
+  final String availableSeatsText;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colors = theme.colorScheme;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.8)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(Icons.circle, size: 8, color: statusColor),
+                      const SizedBox(width: 6),
+                      Text(
+                        statusLabel,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: statusColor,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  fareText,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              '$origin â†’ $destination',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Route: $routeLabel',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                Icon(
+                  Icons.event_seat_outlined,
+                  size: 18,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  availableSeatsText,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TripSectionCard extends StatelessWidget {
+  const _TripSectionCard({
+    required this.title,
+    required this.icon,
+    required this.child,
+  });
+
+  final String title;
+  final IconData icon;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(icon, color: theme.colorScheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TechnicalReferencesCard extends StatelessWidget {
+  const _TechnicalReferencesCard({
+    required this.tripId,
+    required this.routeId,
+    required this.vehicleId,
+    required this.departureStopId,
+    required this.arrivalStopId,
+    required this.onCopy,
+    this.driverId,
+  });
+
+  final String tripId;
+  final String routeId;
+  final String vehicleId;
+  final String departureStopId;
+  final String arrivalStopId;
+  final String? driverId;
+  final void Function(String label, String value) onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: ExpansionTile(
+        leading: Icon(
+          Icons.fingerprint_rounded,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+        title: Text(
+          'Technical IDs & References',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        children: <Widget>[
+          _InfoRow(
+            label: 'Trip ID',
+            value: tripId,
+            copyValue: tripId,
+            onCopy: () => onCopy('Trip ID', tripId),
+          ),
+          const Divider(height: 20),
+          _InfoRow(
+            label: 'Route ID',
+            value: routeId,
+            copyValue: routeId,
+            onCopy: () => onCopy('Route ID', routeId),
+          ),
+          const Divider(height: 20),
+          _InfoRow(
+            label: 'Vehicle ID',
+            value: vehicleId,
+            copyValue: vehicleId,
+            onCopy: () => onCopy('Vehicle ID', vehicleId),
+          ),
+          const Divider(height: 20),
+          _InfoRow(
+            label: 'Departure stop ID',
+            value: departureStopId,
+            copyValue: departureStopId,
+            onCopy: () => onCopy('Departure stop ID', departureStopId),
+          ),
+          const Divider(height: 20),
+          _InfoRow(
+            label: 'Arrival stop ID',
+            value: arrivalStopId,
+            copyValue: arrivalStopId,
+            onCopy: () => onCopy('Arrival stop ID', arrivalStopId),
+          ),
+          if (driverId != null) ...<Widget>[
+            const Divider(height: 20),
+            _InfoRow(
+              label: 'Driver ID',
+              value: driverId!,
+              copyValue: driverId!,
+              onCopy: () => onCopy('Driver ID', driverId!),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.label,
+    required this.value,
+    this.copyValue,
+    this.onCopy,
+  });
+
+  final String label;
+  final String value;
+  final String? copyValue;
+  final VoidCallback? onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Expanded(
+          flex: 2,
+          child: Text(
+            label,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 3,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: SelectableText(
+                  value,
+                  textAlign: TextAlign.end,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (copyValue != null && onCopy != null) ...<Widget>[
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Copy $label',
+                  onPressed: onCopy,
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _NoticeCard extends StatelessWidget {
+  const _NoticeCard({
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.isWarning = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final bool isWarning;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final Color color = isWarning
+        ? theme.colorScheme.error
+        : theme.colorScheme.primary;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(icon, color: color),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  message,
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.4),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+`n==========================================================================================`nFILE: mobile\lib\screens\seat_selection_screen.dart`n==========================================================================================
+/// SmartTrip Ethiopia â€” Production-oriented seat selection screen.
+library;
+
+import 'package:flutter/material.dart';
+
+import 'booking_screen.dart';
+
+class SeatSelectionScreen extends StatefulWidget {
+  const SeatSelectionScreen({
+    super.key,
+    required this.tripId,
+    required this.loadSeats,
+    this.onContinue,
+    this.onSubmitBooking,
+    this.onProceedToPayment,
+    this.onBookingComplete,
+    this.tripTitle = 'Bus Trip',
+    this.origin = 'Origin',
+    this.destination = 'Destination',
+    this.departureAt,
+    this.currency = 'ETB',
+    this.farePerSeat,
+    this.serviceFee = 0,
+    this.discountAmount = 0,
+    this.maxSelectableSeats = 6,
+  }) : assert(tripId != ''),
+       assert(maxSelectableSeats > 0),
+       assert(farePerSeat == null || farePerSeat >= 0),
+       assert(serviceFee >= 0),
+       assert(discountAmount >= 0);
+
+  final String tripId;
+  final Future<List<SeatInfo>> Function(String tripId) loadSeats;
+
+  /// Optional custom continuation callback. When provided by TripBookingFlow,
+  /// this handles pushing BookingScreen with full trip & label context.
+  final Future<void> Function(List<String> seatIds)? onContinue;
+
+  /// Optional backend submission callback if pushing BookingScreen directly.
+  final BookingSubmitCallback? onSubmitBooking;
+
+  /// Optional callback when user taps "Proceed to Payment" after booking.
+  final PaymentProceedCallback? onProceedToPayment;
+
+  /// Optional callback when BookingScreen returns a result.
+  final void Function(BookingSubmissionResult? result)? onBookingComplete;
+
+  final String tripTitle;
+  final String origin;
+  final String destination;
+  final DateTime? departureAt;
+
+  final String currency;
+  final double? farePerSeat;
+  final double serviceFee;
+  final double discountAmount;
+  final int maxSelectableSeats;
+
+  @override
+  State<SeatSelectionScreen> createState() => _SeatSelectionScreenState();
+}
+
+@immutable
+class SeatInfo {
+  const SeatInfo({
+    required this.id,
+    required this.label,
+    required this.isAvailable,
+    this.row,
+    this.column,
+    this.fare,
+  });
+
+  final String id;
+  final String label;
+  final bool isAvailable;
+  final int? row;
+  final int? column;
+  final double? fare;
+}
+
+class _SeatSelectionScreenState extends State<SeatSelectionScreen> {
+  static const Color _brandColor = Color(0xFF126B45);
+  static const Color _availableColor = Color(0xFFE8F5ED);
+  static const Color _selectedColor = Color(0xFF126B45);
+  static const Color _unavailableColor = Color(0xFFE9EAEC);
+  static const double _vipSurcharge = 50.0;
+
+  List<SeatInfo> _seats = const <SeatInfo>[];
+  final Set<String> _selectedSeatIds = <String>{};
+
+  bool _isLoading = true;
+  bool _isContinuing = false;
+
+  String? _errorMessage;
+  int _requestVersion = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInventory();
+  }
+
+  @override
+  void didUpdateWidget(covariant SeatSelectionScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.tripId != widget.tripId ||
+        oldWidget.loadSeats != widget.loadSeats) {
+      _selectedSeatIds.clear();
+      _seats = const <SeatInfo>[];
+      _requestVersion++;
+      _loadInventory();
+    }
+  }
+
+  void _validateInventory(List<SeatInfo> seats) {
+    final ids = <String>{};
+
+    for (final seat in seats) {
+      final id = seat.id.trim();
+      final label = seat.label.trim();
+
+      if (id.isEmpty || label.isEmpty || !ids.add(id)) {
+        throw const FormatException(
+          'The seat inventory contains an invalid or duplicate seat.',
+        );
+      }
+
+      final fare = seat.fare;
+      if (fare != null && (!fare.isFinite || fare < 0)) {
+        throw const FormatException(
+          'The seat inventory contains an invalid fare.',
+        );
+      }
+    }
+  }
+
+  Future<void> _loadInventory() async {
+    if (!mounted) return;
+
+    final requestVersion = ++_requestVersion;
+    final requestedTripId = widget.tripId;
+    final loadSeats = widget.loadSeats;
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final result = await loadSeats(requestedTripId);
+      _validateInventory(result);
+
+      if (!mounted || requestVersion != _requestVersion) return;
+
+      setState(() {
+        _seats = List<SeatInfo>.unmodifiable(result);
+
+        _selectedSeatIds.removeWhere(
+          (id) =>
+              !_seats.any((seat) => seat.id.trim() == id && seat.isAvailable),
+        );
+
+        _isLoading = false;
+        _errorMessage = null;
+      });
+    } catch (_) {
+      if (!mounted || requestVersion != _requestVersion) return;
+
+      setState(() {
+        _isLoading = false;
+        _errorMessage =
+            'Unable to load seats. Check your connection and try again.';
+      });
+    }
+  }
+
+  bool _isVipRow1Seat(SeatInfo seat) {
+    if (seat.row != null) return seat.row == 1;
+    final match = RegExp(r'^\s*(\d+)').firstMatch(seat.label);
+    return match != null && match.group(1) == '1';
+  }
+
+  double _fareFor(SeatInfo seat) {
+    final base = widget.farePerSeat;
+    if (base != null && base > 0) {
+      final surcharge = _isVipRow1Seat(seat) ? _vipSurcharge : 0.0;
+      return base + surcharge;
+    }
+
+    final seatFare = seat.fare;
+    if (seatFare != null && seatFare > 0) {
+      return seatFare;
+    }
+
+    return (base ?? 0.0) + (_isVipRow1Seat(seat) ? _vipSurcharge : 0.0);
+  }
+
+  double get _totalFare {
+    return _seats
+        .where((seat) => _selectedSeatIds.contains(seat.id.trim()))
+        .fold<double>(0, (total, seat) => total + _fareFor(seat));
+  }
+
+  bool get _hasValidSelection {
+    return _selectedSeatIds.isNotEmpty &&
+        _selectedSeatIds.length <= widget.maxSelectableSeats;
+  }
+
+  void _toggleSeat(SeatInfo seat) {
+    final seatId = seat.id.trim();
+
+    if (_isLoading || _isContinuing || !seat.isAvailable) return;
+
+    setState(() {
+      if (_selectedSeatIds.contains(seatId)) {
+        _selectedSeatIds.remove(seatId);
+        return;
+      }
+
+      if (_selectedSeatIds.length >= widget.maxSelectableSeats) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'You can select up to '
+                '${widget.maxSelectableSeats} seats.',
+              ),
+            ),
+          );
+        return;
+      }
+
+      _selectedSeatIds.add(seatId);
+    });
+  }
+
+  Future<void> _openBookingScreenDirect(List<SeatInfo> selectedSeats) async {
+    final submitCallback = widget.onSubmitBooking;
+    if (submitCallback == null) {
+      throw StateError('Booking submission handler is not configured.');
+    }
+
+    final seatIds = selectedSeats.map((s) => s.id.trim()).toList();
+    final seatLabels = selectedSeats
+        .map((s) => s.label.trim().toUpperCase())
+        .toList();
+    final seatFares = selectedSeats.map(_fareFor).toList();
+    final effectiveFarePerSeat = seatFares.isNotEmpty
+        ? seatFares.first
+        : (widget.farePerSeat ?? 0.0);
+
+    final result = await Navigator.of(context).push<BookingSubmissionResult?>(
+      MaterialPageRoute<BookingSubmissionResult?>(
+        builder: (context) => BookingScreen(
+          tripId: widget.tripId,
+          tripTitle: widget.tripTitle,
+          origin: widget.origin,
+          destination: widget.destination,
+          departureAt: widget.departureAt ?? DateTime.now(),
+          selectedSeatIds: seatIds,
+          selectedSeatLabels: seatLabels,
+          selectedSeatFares: seatFares,
+          farePerSeat: effectiveFarePerSeat,
+          currency: widget.currency,
+          serviceFee: widget.serviceFee,
+          discountAmount: widget.discountAmount,
+          onSubmitBooking: submitCallback,
+          onProceedToPayment: widget.onProceedToPayment,
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+    widget.onBookingComplete?.call(result);
+    await _loadInventory();
+  }
+
+  Future<void> _continueToBooking() async {
+    if (!_hasValidSelection || _isContinuing || _isLoading) return;
+
+    final selectedIds = List<String>.unmodifiable(_selectedSeatIds);
+    final customContinue = widget.onContinue;
+
+    setState(() {
+      _isContinuing = true;
+    });
+
+    try {
+      _validateInventory(_seats);
+
+      final cachedById = <String, SeatInfo>{
+        for (final seat in _seats) seat.id.trim(): seat,
+      };
+
+      final selectedSeats = <SeatInfo>[];
+
+      for (final id in selectedIds) {
+        final seat = cachedById[id];
+
+        if (seat == null || !seat.isAvailable) {
+          throw StateError(
+            'Seat $id is no longer available. Please refresh and select again.',
+          );
+        }
+
+        selectedSeats.add(seat);
+      }
+
+      if (selectedSeats.isEmpty ||
+          selectedSeats.length > widget.maxSelectableSeats) {
+        throw StateError('Please select a valid number of seats.');
+      }
+
+      final seatIds = List<String>.unmodifiable(
+        selectedSeats.map((seat) => seat.id.trim()),
+      );
+
+      if (!mounted) return;
+
+      if (customContinue != null) {
+        await customContinue(seatIds);
+      } else {
+        await _openBookingScreenDirect(selectedSeats);
+      }
+    } catch (error) {
+      if (!mounted) return;
+
+      final message = error is StateError
+          ? error.message.toString()
+          : 'Could not continue. Please refresh the seats and try again.';
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isContinuing = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Select Your Seats'),
+        centerTitle: true,
+        actions: [
+          IconButton(
+            tooltip: 'Refresh seat availability',
+            onPressed: _isLoading || _isContinuing ? null : _loadInventory,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: SafeArea(child: _buildBody(theme)),
+      bottomNavigationBar: _isLoading || _errorMessage != null
+          ? null
+          : _buildBottomBar(theme),
+    );
+  }
+
+  Widget _buildBody(ThemeData theme) {
+    if (_isLoading) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 16),
+            Text('Loading available seats...'),
+          ],
+        ),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.event_seat_outlined,
+                size: 56,
+                color: Colors.grey,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                _errorMessage!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyLarge,
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: _isLoading ? null : _loadInventory,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Retry'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _brandColor,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_seats.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.event_seat_outlined,
+                size: 56,
+                color: Colors.grey,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'No seat inventory is available for this trip.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _loadInventory,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Refresh'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final availableCount = _seats.where((seat) => seat.isAvailable).length;
+
+    return RefreshIndicator(
+      onRefresh: _loadInventory,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+        children: [
+          _buildTripSummary(theme, availableCount),
+          const SizedBox(height: 24),
+          _buildLegend(theme),
+          const SizedBox(height: 24),
+          _buildSeatLayout(theme),
+          const SizedBox(height: 20),
+          Text(
+            'Select up to ${widget.maxSelectableSeats} seats.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTripSummary(ThemeData theme, int availableCount) {
+    final selectedSeats = _seats
+        .where((seat) => _selectedSeatIds.contains(seat.id.trim()))
+        .toList();
+
+    final hasSelection = selectedSeats.isNotEmpty;
+    final activePerSeatFare = hasSelection
+        ? (selectedSeats.every(
+                (s) =>
+                    (_fareFor(s) - _fareFor(selectedSeats.first)).abs() < 0.01,
+              )
+              ? _fareFor(selectedSeats.first)
+              : null)
+        : widget.farePerSeat;
+
+    return Card(
+      elevation: 0,
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Trip seat availability',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Icon(Icons.event_seat_outlined),
+                const SizedBox(width: 8),
+                Expanded(child: Text('$availableCount seats available')),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Icon(Icons.check_circle_outline),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('${_selectedSeatIds.length} seats selected'),
+                ),
+              ],
+            ),
+            if (widget.farePerSeat != null) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.payments_outlined),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      activePerSeatFare != null
+                          ? (hasSelection && _isVipRow1Seat(selectedSeats.first)
+                                ? 'Fare: ${_formatMoney(activePerSeatFare)} per seat (VIP +50.00)'
+                                : 'Fare: ${_formatMoney(activePerSeatFare)} per seat')
+                          : 'Fare: Varies by selected seat',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLegend(ThemeData theme) {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 16,
+      runSpacing: 12,
+      children: [
+        _legendItem(
+          color: _availableColor,
+          borderColor: _brandColor,
+          label: 'Available',
+          textColor: _brandColor,
+        ),
+        _legendItem(
+          color: _selectedColor,
+          borderColor: _selectedColor,
+          label: 'Selected',
+          textColor: _selectedColor,
+        ),
+        _legendItem(
+          color: _unavailableColor,
+          borderColor: Colors.grey.shade400,
+          label: 'Unavailable',
+          textColor: Colors.grey.shade700,
+        ),
+      ],
+    );
+  }
+
+  Widget _legendItem({
+    required Color color,
+    required Color borderColor,
+    required String label,
+    required Color textColor,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 18,
+          height: 18,
+          decoration: BoxDecoration(
+            color: color,
+            border: Border.all(color: borderColor),
+            borderRadius: BorderRadius.circular(5),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(label, style: TextStyle(color: textColor)),
+      ],
+    );
+  }
+
+  Widget _buildSeatLayout(ThemeData theme) {
+    final rows = _groupSeatsByRow();
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: theme.dividerColor),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.directions_bus_outlined),
+                  SizedBox(width: 8),
+                  Text(
+                    'FRONT OF BUS',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            for (final row in rows) ...[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var i = 0; i < row.length; i++) ...[
+                    if (i > 0 && _isAisle(row, i)) const SizedBox(width: 28),
+                    if (i > 0 && !_isAisle(row, i)) const SizedBox(width: 10),
+                    _buildSeat(row[i], theme),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<List<SeatInfo>> _groupSeatsByRow() {
+    final sorted = List<SeatInfo>.of(_seats);
+
+    sorted.sort((a, b) {
+      final rowA = a.row ?? _rowFromLabel(a.label);
+      final rowB = b.row ?? _rowFromLabel(b.label);
+
+      final rowComparison = rowA.compareTo(rowB);
+      if (rowComparison != 0) return rowComparison;
+
+      final columnA = a.column ?? _columnFromLabel(a.label);
+      final columnB = b.column ?? _columnFromLabel(b.label);
+
+      return columnA.compareTo(columnB);
+    });
+
+    final groups = <int, List<SeatInfo>>{};
+
+    for (final seat in sorted) {
+      final rowNumber = seat.row ?? _rowFromLabel(seat.label);
+      groups.putIfAbsent(rowNumber, () => <SeatInfo>[]).add(seat);
+    }
+
+    final sortedKeys = groups.keys.toList()..sort();
+    return [for (final key in sortedKeys) groups[key]!];
+  }
+
+  int _rowFromLabel(String label) {
+    final match = RegExp(r'\d+').firstMatch(label.trim());
+    return match == null ? 9999 : int.parse(match.group(0)!);
+  }
+
+  int _columnFromLabel(String label) {
+    final match = RegExp(r'[A-Za-z]+').firstMatch(label.trim());
+    if (match == null) return 9999;
+
+    var result = 0;
+
+    for (final code in match.group(0)!.toUpperCase().codeUnits) {
+      result = result * 26 + code - 64;
+    }
+
+    return result;
+  }
+
+  bool _isAisle(List<SeatInfo> row, int index) {
+    return index == 2 && row.length >= 4;
+  }
+
+  Widget _buildSeat(SeatInfo seat, ThemeData theme) {
+    final selected = _selectedSeatIds.contains(seat.id.trim());
+    final available = seat.isAvailable;
+
+    final background = selected
+        ? _selectedColor
+        : available
+        ? _availableColor
+        : _unavailableColor;
+
+    final foreground = selected
+        ? Colors.white
+        : available
+        ? _brandColor
+        : Colors.grey.shade600;
+
+    final border = selected
+        ? _selectedColor
+        : available
+        ? _brandColor
+        : Colors.grey.shade400;
+
+    return Semantics(
+      button: available,
+      selected: selected,
+      enabled: available && !_isContinuing,
+      label:
+          'Seat ${seat.label}, '
+          '${selected
+              ? 'selected'
+              : available
+              ? 'available'
+              : 'unavailable'}',
+      child: Tooltip(
+        message: available
+            ? 'Seat ${seat.label}'
+            : 'Seat ${seat.label} is unavailable',
+        child: InkWell(
+          onTap: available ? () => _toggleSeat(seat) : null,
+          borderRadius: BorderRadius.circular(10),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            width: 54,
+            height: 56,
+            decoration: BoxDecoration(
+              color: background,
+              border: Border.all(color: border, width: 1.4),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  selected
+                      ? Icons.check_circle
+                      : available
+                      ? Icons.event_seat_outlined
+                      : Icons.block,
+                  size: 19,
+                  color: foreground,
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  seat.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: foreground,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomBar(ThemeData theme) {
+    final canContinue = _hasValidSelection && !_isContinuing;
+
+    return Material(
+      elevation: 8,
+      color: theme.colorScheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${_selectedSeatIds.length} seat(s) selected',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _formatMoney(_totalFare),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: _brandColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    onPressed: canContinue ? _continueToBooking : null,
+                    icon: _isContinuing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.arrow_forward),
+                    label: Text(_isContinuing ? 'Checking...' : 'Continue'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _brandColor,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: Colors.grey.shade300,
+                      disabledForegroundColor: Colors.grey.shade600,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 14,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Final availability and fare are confirmed '
+                'by the server when you book.',
+                style: theme.textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _formatMoney(double amount) {
+    return '${amount.toStringAsFixed(2)} ${widget.currency}';
+  }
+}
+`n==========================================================================================`nFILE: mobile\lib\screens\booking_screen.dart`n==========================================================================================
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/app_router.dart';
+
+/// SmartTrip Ethiopia â€” passenger booking screen.
+///
+/// Security & Architecture:
+/// The backend independently validates trip details, seat availability,
+/// fares, discounts, service fees, authentication, and booking ownership.
+/// Client-side fare calculations provide immediate UI feedback prior to
+/// server confirmation.
+
+typedef BookingSubmitCallback =
+    Future<BookingSubmissionResult> Function(BookingSubmissionRequest request);
+
+typedef PaymentProceedCallback = void Function(PaymentProceedRequest request);
+
+@immutable
+class BookingSubmissionRequest {
+  const BookingSubmissionRequest({
+    required this.tripId,
+    required this.seatIds,
+    required this.passengerName,
+    required this.passengerPhone,
+    required this.passengerEmail,
+    required this.serviceFee,
+    required this.discountAmount,
+  });
+
+  final String tripId;
+  final List<String> seatIds;
+  final String passengerName;
+  final String passengerPhone;
+  final String? passengerEmail;
+  final double serviceFee;
+  final double discountAmount;
+}
+
+@immutable
+class BookingSubmissionResult {
+  const BookingSubmissionResult({
+    required this.bookingId,
+    required this.status,
+    this.reference,
+    this.message,
+  });
+
+  final String bookingId;
+  final String status;
+  final String? reference;
+  final String? message;
+
+  bool get isPendingPayment {
+    final String normalized = status.trim().toUpperCase().replaceAll('-', '_');
+    return normalized.contains('PENDING') || normalized.contains('UNPAID');
+  }
+}
+
+@immutable
+class PaymentProceedRequest {
+  const PaymentProceedRequest({
+    required this.bookingId,
+    required this.bookingReference,
+    required this.status,
+    required this.amount,
+    required this.currency,
+    required this.passengerName,
+    required this.passengerPhone,
+    this.passengerEmail,
+    required this.tripId,
+    required this.tripTitle,
+    required this.seatIds,
+    required this.seatLabels,
+  });
+
+  final String bookingId;
+  final String bookingReference;
+  final String status;
+  final double amount;
+  final String currency;
+  final String passengerName;
+  final String passengerPhone;
+  final String? passengerEmail;
+  final String tripId;
+  final String tripTitle;
+  final List<String> seatIds;
+  final List<String> seatLabels;
+}
+
+class BookingScreen extends StatefulWidget {
+  const BookingScreen({
+    super.key,
+    required this.tripId,
+    required this.tripTitle,
+    required this.origin,
+    required this.destination,
+    required this.departureAt,
+    required this.selectedSeatIds,
+    required this.farePerSeat,
+    required this.onSubmitBooking,
+    this.onProceedToPayment,
+    this.paymentRouteName = AppRoutes.payment,
+    this.homeRouteName = AppRoutes.home,
+    this.selectedSeatLabels = const <String>[],
+    this.selectedSeatFares = const <double>[],
+    this.currency = 'ETB',
+    this.serviceFee = 0,
+    this.discountAmount = 0,
+    this.maxSelectableSeats = 6,
+  });
+
+  final String tripId;
+  final String tripTitle;
+  final String origin;
+  final String destination;
+  final DateTime departureAt;
+
+  /// Actual backend seat identifiers.
+  final List<String> selectedSeatIds;
+
+  /// Human-readable seat labels.
+  final List<String> selectedSeatLabels;
+
+  /// Display fare for each selected seat, in matching ID order.
+  final List<double> selectedSeatFares;
+
+  /// Base fare estimate. Backend remains authoritative.
+  final double farePerSeat;
+
+  final double serviceFee;
+  final double discountAmount;
+  final String currency;
+  final int maxSelectableSeats;
+  final String paymentRouteName;
+  final String homeRouteName;
+
+  final BookingSubmitCallback onSubmitBooking;
+  final PaymentProceedCallback? onProceedToPayment;
+
+  @override
+  State<BookingScreen> createState() => _BookingScreenState();
+}
+
+class _BookingScreenState extends State<BookingScreen> {
+  static const double _vipSurcharge = 50.0;
+
+  static final RegExp _uuidPattern = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+
+  final TextEditingController _passengerNameController =
+      TextEditingController();
+  final TextEditingController _passengerPhoneController =
+      TextEditingController();
+  final TextEditingController _passengerEmailController =
+      TextEditingController();
+
+  bool _isSubmitting = false;
+  bool _hasSubmitted = false;
+  String? _errorMessage;
+  BookingSubmissionResult? _bookingResult;
+
+  int get _seatCount => widget.selectedSeatIds.length;
+
+  bool _isValidUuid(String value) => _uuidPattern.hasMatch(value.trim());
+
+  bool _isVipSeatLabel(String label) {
+    final RegExpMatch? match = RegExp(r'^\s*(\d+)').firstMatch(label.trim());
+    return match != null && match.group(1) == '1';
+  }
+
+  List<double> get _resolvedSeatFares {
+    if (widget.selectedSeatFares.length == _seatCount && _seatCount > 0) {
+      return List<double>.unmodifiable(widget.selectedSeatFares);
+    }
+
+    final bool hasLabels = widget.selectedSeatLabels.length == _seatCount;
+    return List<double>.unmodifiable(
+      List<double>.generate(_seatCount, (int index) {
+        final bool isVip =
+            hasLabels && _isVipSeatLabel(widget.selectedSeatLabels[index]);
+        return widget.farePerSeat + (isVip ? _vipSurcharge : 0.0);
+      }),
+    );
+  }
+
+  double get _subtotal {
+    return _resolvedSeatFares.fold<double>(
+      0.0,
+      (double total, double fare) => total + fare,
+    );
+  }
+
+  double get _estimatedTotal {
+    final double total = _subtotal + widget.serviceFee - widget.discountAmount;
+    return total < 0 ? 0.0 : total;
+  }
+
+  bool get _hasValidBookingInput {
+    final List<String> ids = widget.selectedSeatIds
+        .map((String id) => id.trim())
+        .toList(growable: false);
+
+    final bool validFares =
+        widget.selectedSeatFares.isEmpty ||
+        (widget.selectedSeatFares.length == _seatCount &&
+            widget.selectedSeatFares.every(
+              (double fare) => fare.isFinite && fare >= 0,
+            ));
+
+    return widget.tripId.trim().isNotEmpty &&
+        _seatCount > 0 &&
+        _seatCount <= widget.maxSelectableSeats &&
+        widget.maxSelectableSeats > 0 &&
+        ids.every((String id) => id.isNotEmpty) &&
+        ids.toSet().length == _seatCount &&
+        widget.farePerSeat.isFinite &&
+        widget.farePerSeat >= 0 &&
+        widget.serviceFee.isFinite &&
+        widget.serviceFee >= 0 &&
+        widget.discountAmount.isFinite &&
+        widget.discountAmount >= 0 &&
+        widget.discountAmount <= _subtotal + widget.serviceFee &&
+        _subtotal.isFinite &&
+        validFares;
+  }
+
+  @override
+  void dispose() {
+    _passengerNameController.dispose();
+    _passengerPhoneController.dispose();
+    _passengerEmailController.dispose();
+    super.dispose();
+  }
+
+  String _formatDateTime(DateTime value) {
+    final DateTime local = value.toLocal();
+    final String date =
+        '${local.day.toString().padLeft(2, '0')}/'
+        '${local.month.toString().padLeft(2, '0')}/'
+        '${local.year}';
+
+    final int hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final String minute = local.minute.toString().padLeft(2, '0');
+    final String period = local.hour >= 12 ? 'PM' : 'AM';
+
+    return '$date Â· $hour:$minute $period';
+  }
+
+  String _formatMoney(double value) {
+    final List<String> parts = value.toStringAsFixed(2).split('.');
+    final String whole = parts[0];
+    final StringBuffer buffer = StringBuffer();
+
+    for (int i = 0; i < whole.length; i++) {
+      if (i > 0 && (whole.length - i) % 3 == 0) {
+        buffer.write(',');
+      }
+      buffer.write(whole[i]);
+    }
+
+    return '$buffer.${parts[1]} ${widget.currency}';
+  }
+
+  String _farePerSeatLabel() {
+    final List<double> fares = _resolvedSeatFares;
+    if (fares.isEmpty) {
+      return _formatMoney(widget.farePerSeat);
+    }
+
+    final bool allEqual = fares.every((double fare) => fare == fares.first);
+    if (allEqual) {
+      return _formatMoney(fares.first);
+    }
+
+    return 'Varies by selected seat';
+  }
+
+  String? _validateName(String? value) {
+    final String name = value?.trim() ?? '';
+
+    if (name.isEmpty) {
+      return 'Enter the passenger full name.';
+    }
+
+    if (name.length < 2) {
+      return 'The name must contain at least 2 characters.';
+    }
+
+    if (name.length > 120) {
+      return 'The name cannot exceed 120 characters.';
+    }
+
+    if (name.contains(RegExp(r'[\x00-\x1F\x7F]'))) {
+      return 'The name contains invalid characters.';
+    }
+
+    return null;
+  }
+
+  String? _validatePhone(String? value) {
+    final String phone = value?.trim() ?? '';
+
+    if (phone.isEmpty) {
+      return 'Enter the passenger phone number.';
+    }
+
+    final String normalized = phone.replaceAll(RegExp(r'[\s()-]'), '');
+
+    final bool valid = RegExp(
+      r'^(?:(?:\+?251)?(?:9|7)\d{8}|0[97]\d{8})$',
+    ).hasMatch(normalized);
+
+    if (!valid) {
+      return 'Enter a valid Ethiopian mobile number.';
+    }
+
+    return null;
+  }
+
+  String? _validateEmail(String? value) {
+    final String email = value?.trim() ?? '';
+
+    if (email.isEmpty) return null;
+
+    if (email.length > 254 ||
+        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      return 'Enter a valid email address.';
+    }
+
+    return null;
+  }
+
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  String _extractErrorMessage(Object error) {
+    try {
+      final dynamic dynamicError = error;
+      final dynamic message = dynamicError.message;
+      if (message is String && message.trim().isNotEmpty) {
+        return message.trim();
+      }
+    } catch (_) {
+      // Fall back to toString() if no message property exists.
+    }
+
+    final String text = error.toString().trim();
+    if (text.isNotEmpty) {
+      return text;
+    }
+
+    return 'We could not complete your booking request. '
+        'Check your connection and your bookings before retrying.';
+  }
+
+  Future<void> _submitBooking() async {
+    FocusScope.of(context).unfocus();
+
+    if (_isSubmitting || _hasSubmitted) return;
+
+    if (!_hasValidBookingInput) {
+      setState(() {
+        _errorMessage =
+            'The selected trip or seats are invalid. '
+            'Return to seat selection and try again.';
+      });
+      return;
+    }
+
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final String emailText = _passengerEmailController.text.trim();
+      final BookingSubmissionRequest request = BookingSubmissionRequest(
+        tripId: widget.tripId,
+        seatIds: List<String>.unmodifiable(
+          widget.selectedSeatIds.map((String id) => id.trim()),
+        ),
+        passengerName: _passengerNameController.text.trim(),
+        passengerPhone: _passengerPhoneController.text.trim(),
+        passengerEmail: emailText.isEmpty ? null : emailText,
+        serviceFee: widget.serviceFee,
+        discountAmount: widget.discountAmount,
+      );
+
+      final BookingSubmissionResult result = await widget.onSubmitBooking(
+        request,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _bookingResult = result;
+        _hasSubmitted = true;
+        _isSubmitting = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = _extractErrorMessage(error);
+      });
+    }
+  }
+
+  void _handleProceedToPayment(BookingSubmissionResult result) {
+    if (!mounted) return;
+
+    final String cleanBookingId = result.bookingId.trim();
+    if (cleanBookingId.isEmpty || !_isValidUuid(cleanBookingId)) {
+      _showSnack(
+        'Invalid booking UUID ("$cleanBookingId"). Please submit a valid booking first.',
+      );
+      return;
+    }
+
+    final String trimmedRef = result.reference?.trim() ?? '';
+    final String emailText = _passengerEmailController.text.trim();
+    final List<String> labels = widget.selectedSeatLabels.length == _seatCount
+        ? List<String>.unmodifiable(widget.selectedSeatLabels)
+        : List<String>.unmodifiable(
+            List<String>.generate(
+              _seatCount,
+              (int index) => 'Seat ${index + 1}',
+            ),
+          );
+
+    final double cleanAmount = _estimatedTotal > 0
+        ? _estimatedTotal
+        : (widget.farePerSeat > 0 ? widget.farePerSeat * _seatCount : 120.0);
+
+    final String cleanOrigin = widget.origin.trim().isNotEmpty
+        ? widget.origin.trim()
+        : (widget.tripTitle.trim().isNotEmpty
+              ? widget.tripTitle.trim()
+              : 'Origin');
+
+    final String cleanDestination = widget.destination.trim().isNotEmpty
+        ? widget.destination.trim()
+        : 'Destination';
+
+    final PaymentProceedRequest proceedRequest = PaymentProceedRequest(
+      bookingId: cleanBookingId,
+      bookingReference: trimmedRef.isEmpty ? cleanBookingId : trimmedRef,
+      status: result.status,
+      amount: cleanAmount,
+      currency: widget.currency.trim().isEmpty ? 'ETB' : widget.currency.trim(),
+      passengerName: _passengerNameController.text.trim(),
+      passengerPhone: _passengerPhoneController.text.trim(),
+      passengerEmail: emailText.isEmpty ? null : emailText,
+      tripId: widget.tripId,
+      tripTitle: widget.tripTitle,
+      seatIds: List<String>.unmodifiable(
+        widget.selectedSeatIds.map((String id) => id.trim()),
+      ),
+      seatLabels: labels,
+    );
+
+    if (widget.onProceedToPayment != null) {
+      widget.onProceedToPayment!(proceedRequest);
+      return;
+    }
+
+    final String targetPaymentRoute = widget.paymentRouteName.trim().isEmpty
+        ? AppRoutes.payment
+        : widget.paymentRouteName.trim();
+    final String fallbackHomeRoute = widget.homeRouteName.trim().isEmpty
+        ? AppRoutes.home
+        : widget.homeRouteName.trim();
+
+    try {
+      Navigator.of(context).pushNamed(
+        targetPaymentRoute,
+        arguments: PaymentArguments(
+          bookingId: proceedRequest.bookingId,
+          amount: proceedRequest.amount,
+          currency: proceedRequest.currency,
+          origin: cleanOrigin,
+          destination: cleanDestination,
+          departureDate: widget.departureAt,
+          seatNumbers: proceedRequest.seatLabels,
+        ),
+      );
+    } catch (_) {
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        fallbackHomeRoute,
+        (Route<dynamic> route) => false,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Passenger Booking'),
+        centerTitle: false,
+      ),
+      body: SafeArea(
+        child: _bookingResult != null
+            ? _buildSuccessView(theme)
+            : !_hasValidBookingInput
+            ? _buildInvalidBookingView(theme)
+            : Form(
+                key: _formKey,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                  children: <Widget>[
+                    _buildProgressHeader(theme),
+                    const SizedBox(height: 20),
+                    _buildTripCard(theme),
+                    const SizedBox(height: 20),
+                    _buildSectionHeading(
+                      theme,
+                      icon: Icons.person_outline,
+                      title: 'Passenger information',
+                      subtitle: 'Enter the details of the person travelling.',
+                    ),
+                    const SizedBox(height: 14),
+                    _buildPassengerFields(theme),
+                    const SizedBox(height: 22),
+                    _buildSectionHeading(
+                      theme,
+                      icon: Icons.receipt_long_outlined,
+                      title: 'Fare summary',
+                      subtitle:
+                          'Review the estimated amount before continuing.',
+                    ),
+                    const SizedBox(height: 12),
+                    _buildFareCard(theme),
+                    const SizedBox(height: 16),
+                    _buildImportantNotice(theme),
+                    if (_errorMessage != null) ...<Widget>[
+                      const SizedBox(height: 16),
+                      _buildErrorBanner(theme),
+                    ],
+                    const SizedBox(height: 24),
+                    Semantics(
+                      button: true,
+                      enabled: !_isSubmitting,
+                      label: 'Reserve $_seatCount selected seats',
+                      child: SizedBox(
+                        height: 54,
+                        child: FilledButton.icon(
+                          onPressed: _isSubmitting ? null : _submitBooking,
+                          icon: _isSubmitting
+                              ? const SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.event_seat_outlined),
+                          label: Text(
+                            _isSubmitting
+                                ? 'Submitting booking...'
+                                : 'Reserve seats',
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Your booking request does not mean payment '
+                      'has been completed. Follow the payment step '
+                      'after a successful reservation.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildProgressHeader(ThemeData theme) {
+    return Semantics(
+      label: 'Booking process, step 2 of 3: passenger information',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            'Complete your booking',
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Confirm your trip and provide passenger details.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 16),
+          const LinearProgressIndicator(value: 2 / 3),
+          const SizedBox(height: 8),
+          Text(
+            'Step 2 of 3 Â· Passenger details',
+            style: theme.textTheme.labelMedium,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTripCard(ThemeData theme) {
+    final ColorScheme colors = theme.colorScheme;
+
+    final List<String> labels = widget.selectedSeatLabels.length == _seatCount
+        ? widget.selectedSeatLabels
+        : List<String>.generate(_seatCount, (int index) => 'Seat ${index + 1}');
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(Icons.directions_bus_outlined, color: colors.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    widget.tripTitle,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(Icons.trip_origin, size: 20, color: colors.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text('From', style: theme.textTheme.labelMedium),
+                      Text(
+                        widget.origin,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 8, top: 4, bottom: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  height: 22,
+                  width: 2,
+                  color: colors.outlineVariant,
+                ),
+              ),
+            ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(
+                  Icons.location_on_outlined,
+                  size: 20,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text('Destination', style: theme.textTheme.labelMedium),
+                      Text(
+                        widget.destination,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 28),
+            _detailRow(
+              theme,
+              Icons.schedule_outlined,
+              'Departure',
+              _formatDateTime(widget.departureAt),
+            ),
+            const SizedBox(height: 14),
+            _detailRow(
+              theme,
+              Icons.event_seat_outlined,
+              'Selected seats',
+              '$_seatCount seat${_seatCount == 1 ? '' : 's'}',
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: labels
+                  .map((String label) {
+                    return Chip(
+                      avatar: const Icon(Icons.event_seat, size: 16),
+                      label: Text(label),
+                    );
+                  })
+                  .toList(growable: false),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPassengerFields(ThemeData theme) {
+    return Column(
+      children: <Widget>[
+        TextFormField(
+          controller: _passengerNameController,
+          enabled: !_isSubmitting,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+          autofillHints: const <String>[AutofillHints.name],
+          maxLength: 120,
+          validator: _validateName,
+          decoration: const InputDecoration(
+            labelText: 'Passenger full name *',
+            hintText: 'Enter full name',
+            prefixIcon: Icon(Icons.person_outline),
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextFormField(
+          controller: _passengerPhoneController,
+          enabled: !_isSubmitting,
+          keyboardType: TextInputType.phone,
+          textInputAction: TextInputAction.next,
+          autofillHints: const <String>[AutofillHints.telephoneNumber],
+          inputFormatters: <TextInputFormatter>[
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-() ]')),
+            LengthLimitingTextInputFormatter(20),
+          ],
+          validator: _validatePhone,
+          decoration: const InputDecoration(
+            labelText: 'Passenger phone number *',
+            hintText: '09XXXXXXXX or +2519XXXXXXXX',
+            helperText: 'Used for booking updates and assistance.',
+            prefixIcon: Icon(Icons.phone_outlined),
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextFormField(
+          controller: _passengerEmailController,
+          enabled: !_isSubmitting,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.done,
+          autofillHints: const <String>[AutofillHints.email],
+          validator: _validateEmail,
+          decoration: const InputDecoration(
+            labelText: 'Email address (optional)',
+            hintText: 'name@example.com',
+            prefixIcon: Icon(Icons.email_outlined),
+            border: OutlineInputBorder(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFareCard(ThemeData theme) {
+    final ColorScheme colors = theme.colorScheme;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: <Widget>[
+            _fareRow(theme, 'Fare per seat', _farePerSeatLabel()),
+            const SizedBox(height: 12),
+            _fareRow(theme, 'Number of seats', '$_seatCount'),
+            const SizedBox(height: 12),
+            _fareRow(theme, 'Subtotal', _formatMoney(_subtotal)),
+            const SizedBox(height: 12),
+            _fareRow(theme, 'Service fee', _formatMoney(widget.serviceFee)),
+            if (widget.discountAmount > 0) ...<Widget>[
+              const SizedBox(height: 12),
+              _fareRow(
+                theme,
+                'Discount',
+                '-${_formatMoney(widget.discountAmount)}',
+              ),
+            ],
+            const Divider(height: 28),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Estimated total',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    _formatMoney(_estimatedTotal),
+                    textAlign: TextAlign.end,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'The final fare is confirmed by the server.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildImportantNotice(ThemeData theme) {
+    final ColorScheme colors = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.secondaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(Icons.info_outline, color: colors.onSecondaryContainer),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Seat availability may change before the server accepts '
+              'your request. Review the confirmed booking and payment '
+              'instructions before proceeding.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSecondaryContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorBanner(ThemeData theme) {
+    final ColorScheme colors = theme.colorScheme;
+
+    return Semantics(
+      liveRegion: true,
+      label: 'Booking error: $_errorMessage',
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: colors.errorContainer,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(Icons.error_outline, color: colors.onErrorContainer),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _errorMessage!,
+                style: TextStyle(color: colors.onErrorContainer),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSuccessView(ThemeData theme) {
+    final ColorScheme colors = theme.colorScheme;
+    final BookingSubmissionResult result = _bookingResult!;
+
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: <Widget>[
+        const SizedBox(height: 30),
+        Semantics(
+          liveRegion: true,
+          label: 'Booking request submitted successfully.',
+          child: Icon(
+            Icons.check_circle_outline,
+            size: 76,
+            color: colors.primary,
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'Booking request submitted',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          result.message ??
+              'Your booking request was received. Review its status '
+                  'and follow the payment instructions in SmartTrip.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyLarge,
+        ),
+        const SizedBox(height: 24),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _fareRow(theme, 'Booking ID', result.bookingId),
+                if (result.reference != null &&
+                    result.reference!.trim().isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 14),
+                  _fareRow(theme, 'Reference', result.reference!),
+                ],
+                const SizedBox(height: 14),
+                _fareRow(
+                  theme,
+                  'Status',
+                  result.status.replaceAll('_', ' ').toUpperCase(),
+                ),
+                const Divider(height: 28),
+                _fareRow(
+                  theme,
+                  'Estimated total',
+                  _formatMoney(_estimatedTotal),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'A submitted booking is not proof of successful payment. '
+          'Check the booking status and complete payment if required.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 24),
+        SizedBox(
+          height: 52,
+          child: FilledButton.icon(
+            onPressed: () => _handleProceedToPayment(result),
+            icon: const Icon(Icons.payment_rounded),
+            label: const Text('Proceed to Payment'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInvalidBookingView(ThemeData theme) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.event_busy_outlined, size: 64),
+            const SizedBox(height: 16),
+            Text(
+              'Booking details are incomplete',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Return to seat selection to choose a valid trip and seats.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 20),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('Go back'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionHeading(
+    ThemeData theme, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Icon(icon, color: theme.colorScheme.primary),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                title,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _detailRow(
+    ThemeData theme,
+    IconData icon,
+    String label,
+    String value,
+  ) {
+    return Row(
+      children: <Widget>[
+        Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+        const SizedBox(width: 8),
+        Text(
+          '$label: ',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _fareRow(ThemeData theme, String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: <Widget>[
+        Text(
+          label,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+`n==========================================================================================`nFILE: mobile\lib\services\booking_service.dart`n==========================================================================================
+import 'dart:convert';
+
+import '../core/api_client.dart';
+
+/// ============================================================================
+/// SMARTTRIP ETHIOPIA
+/// Production-oriented Booking Service
+/// ============================================================================
+
+class BookingServiceException implements Exception {
+  const BookingServiceException({
+    required this.message,
+    this.statusCode,
+    this.code,
+    this.cause,
+  });
+
+  final String message;
+  final int? statusCode;
+  final String? code;
+  final Object? cause;
+
+  bool get isUnauthorized => statusCode == 401;
+  bool get isForbidden => statusCode == 403;
+  bool get isNotFound => statusCode == 404;
+  bool get isConflict => statusCode == 409;
+  bool get isValidationError => statusCode == 422;
+
+  @override
+  String toString() {
+    return 'BookingServiceException: $message'
+        '${statusCode == null ? '' : ' (HTTP $statusCode)'}';
+  }
+}
+
+class BookingSeat implements Comparable<BookingSeat> {
+  const BookingSeat({
+    required this.id,
+    required this.tripId,
+    required this.seatLabel,
+    required this.seatStatus,
+    this.seatClass,
+    this.extraFare = 0,
+    this.seatFare,
+    this.currency = 'ETB',
+  });
+
+  static const double defaultVipExtraFare = 50.0;
+  static final RegExp _seatLabelPattern = RegExp(
+    r'^\s*(\d+)\s*([A-Za-z]+)\s*$',
+  );
+
+  final String id;
+  final String tripId;
+  final String seatLabel;
+  final String seatStatus;
+  final String? seatClass;
+  final double extraFare;
+  final double? seatFare;
+  final String currency;
+
+  String get normalizedLabel => seatLabel.trim().toUpperCase();
+
+  bool get isVip {
+    final cls = seatClass?.trim().toLowerCase();
+    return cls == 'vip' || parsedRow == 1;
+  }
+
+  int get parsedRow {
+    final match = _seatLabelPattern.firstMatch(seatLabel);
+    if (match != null) {
+      return int.tryParse(match.group(1)!) ?? 9999;
+    }
+    return 9999;
+  }
+
+  int get parsedColumnOrder {
+    final match = _seatLabelPattern.firstMatch(seatLabel);
+    final letters = match != null
+        ? match.group(2)!.toUpperCase()
+        : normalizedLabel;
+
+    var value = 0;
+    for (final code in letters.codeUnits) {
+      if (code >= 65 && code <= 90) {
+        value = value * 26 + (code - 64);
+      }
+    }
+    return value == 0 ? 9999 : value;
+  }
+
+  double get effectiveExtraFare {
+    if (extraFare > 0) return extraFare;
+    if (seatClass?.trim().toLowerCase() == 'vip') {
+      return defaultVipExtraFare;
+    }
+    return extraFare;
+  }
+
+  bool get isAvailable {
+    final status = seatStatus.trim().toLowerCase();
+    return status == 'available' || status == 'free';
+  }
+
+  bool get isBooked {
+    final status = seatStatus.trim().toLowerCase();
+    return status == 'booked' || status == 'reserved' || status == 'occupied';
+  }
+
+  bool get isUnavailable => !isAvailable;
+
+  @override
+  int compareTo(BookingSeat other) {
+    final rowCmp = parsedRow.compareTo(other.parsedRow);
+    if (rowCmp != 0) return rowCmp;
+
+    final colCmp = parsedColumnOrder.compareTo(other.parsedColumnOrder);
+    if (colCmp != 0) return colCmp;
+
+    return normalizedLabel.compareTo(other.normalizedLabel);
+  }
+
+  factory BookingSeat.fromJson(Map<String, dynamic> json) {
+    final id = _readString(json['id'] ?? json['trip_seat_id']);
+    final tripId = _readString(json['trip_id']);
+    final label = _readString(json['seat_label']).toUpperCase();
+    final status = _readString(json['seat_status']).toLowerCase();
+    final seatClass = _optionalString(json['seat_class'])?.toLowerCase();
+
+    if (id.isEmpty || label.isEmpty) {
+      throw const FormatException(
+        'Invalid seat response: required seat fields are missing.',
+      );
+    }
+
+    final rawExtraFare = _readDouble(json['extra_fare']);
+    final resolvedExtraFare = rawExtraFare > 0
+        ? rawExtraFare
+        : (seatClass == 'vip' ? defaultVipExtraFare : rawExtraFare);
+
+    final parsedSeatFare = json.containsKey('seat_price')
+        ? _readDouble(json['seat_price'])
+        : null;
+
+    return BookingSeat(
+      id: id,
+      tripId: tripId,
+      seatLabel: label,
+      seatStatus: status.isEmpty ? 'unknown' : status,
+      seatClass: seatClass,
+      extraFare: resolvedExtraFare,
+      seatFare: parsedSeatFare,
+      currency: _readString(json['currency']).isEmpty
+          ? 'ETB'
+          : _readString(json['currency']),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'trip_id': tripId,
+      'seat_label': normalizedLabel,
+      'seat_status': seatStatus,
+      'seat_class': seatClass,
+      'extra_fare': effectiveExtraFare,
+      if (seatFare != null) 'seat_price': seatFare,
+      'currency': currency,
+    };
+  }
+}
+
+class TripSeatInventory {
+  const TripSeatInventory({
+    required this.tripId,
+    required this.currency,
+    required this.baseFare,
+    required this.seatCount,
+    required this.seats,
+  });
+
+  final String tripId;
+  final String currency;
+  final double baseFare;
+  final int seatCount;
+  final List<BookingSeat> seats;
+
+  int get availableSeatCount => seats.where((seat) => seat.isAvailable).length;
+  int get bookedSeatCount => seats.where((seat) => seat.isBooked).length;
+
+  factory TripSeatInventory.fromJson(Map<String, dynamic> json) {
+    final rawSeats = json['seats'];
+
+    if (rawSeats is! List) {
+      throw const FormatException(
+        'Invalid seat inventory response: seats must be a list.',
+      );
+    }
+
+    final seats = rawSeats.map((item) {
+      if (item is! Map) {
+        throw const FormatException('Invalid seat item.');
+      }
+
+      return BookingSeat.fromJson(Map<String, dynamic>.from(item));
+    }).toList()..sort();
+
+    return TripSeatInventory(
+      tripId: _readString(json['trip_id']),
+      currency: _readString(json['currency']).isEmpty
+          ? 'ETB'
+          : _readString(json['currency']),
+      baseFare: _readDouble(json['base_fare']),
+      seatCount: _readInt(json['seat_count'], fallback: seats.length),
+      seats: List.unmodifiable(seats),
+    );
+  }
+}
+
+class BookingCreateRequest {
+  const BookingCreateRequest({
+    required this.tripId,
+    required this.seatIds,
+    required this.passengerName,
+    required this.passengerPhone,
+    this.passengerEmail,
+  });
+
+  final String tripId;
+  final List<String> seatIds;
+  final String passengerName;
+  final String passengerPhone;
+  final String? passengerEmail;
+
+  Map<String, dynamic> toJson() {
+    final payload = <String, dynamic>{
+      'trip_id': tripId,
+      'seat_ids': seatIds,
+      'passenger_name': passengerName.trim(),
+      'passenger_phone': passengerPhone.trim(),
+    };
+
+    final email = passengerEmail?.trim();
+
+    if (email != null && email.isNotEmpty) {
+      payload['passenger_email'] = email;
+    }
+
+    return payload;
+  }
+
+  void validate() {
+    if (tripId.trim().isEmpty) {
+      throw const BookingServiceException(
+        message: 'Trip ID is required.',
+        code: 'INVALID_TRIP_ID',
+      );
+    }
+
+    if (seatIds.isEmpty) {
+      throw const BookingServiceException(
+        message: 'Select at least one seat.',
+        code: 'NO_SEATS_SELECTED',
+      );
+    }
+
+    if (seatIds.length > 10) {
+      throw const BookingServiceException(
+        message: 'You can select a maximum of 10 seats.',
+        code: 'SEAT_LIMIT_EXCEEDED',
+      );
+    }
+
+    final normalizedIds = seatIds
+        .map((id) => id.trim())
+        .toList(growable: false);
+
+    if (normalizedIds.any((id) => id.isEmpty)) {
+      throw const BookingServiceException(
+        message: 'One or more selected seat IDs are invalid.',
+        code: 'INVALID_SEAT_ID',
+      );
+    }
+
+    if (normalizedIds.toSet().length != normalizedIds.length) {
+      throw const BookingServiceException(
+        message: 'Duplicate seat selections are not allowed.',
+        code: 'DUPLICATE_SEATS',
+      );
+    }
+
+    if (passengerName.trim().length < 2) {
+      throw const BookingServiceException(
+        message: 'Enter a valid passenger name.',
+        code: 'INVALID_PASSENGER_NAME',
+      );
+    }
+
+    if (passengerPhone.trim().length < 7) {
+      throw const BookingServiceException(
+        message: 'Enter a valid passenger phone number.',
+        code: 'INVALID_PASSENGER_PHONE',
+      );
+    }
+
+    final email = passengerEmail?.trim();
+
+    if (email != null && email.isNotEmpty && !_isValidEmailStatic(email)) {
+      throw const BookingServiceException(
+        message: 'Enter a valid email address.',
+        code: 'INVALID_PASSENGER_EMAIL',
+      );
+    }
+  }
+
+  static bool _isValidEmailStatic(String email) {
+    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
+  }
+}
+
+class BookingRecord {
+  const BookingRecord({
+    required this.id,
+    required this.tripId,
+    required this.status,
+    required this.totalAmount,
+    required this.currency,
+    required this.createdAt,
+    this.bookingReference,
+    this.passengerName,
+    this.passengerPhone,
+    this.passengerEmail,
+    this.seats = const [],
+  });
+
+  final String id;
+  final String tripId;
+  final String status;
+  final double totalAmount;
+  final String currency;
+  final DateTime? createdAt;
+
+  final String? bookingReference;
+  final String? passengerName;
+  final String? passengerPhone;
+  final String? passengerEmail;
+
+  final List<BookingSeat> seats;
+
+  bool get isPendingPayment =>
+      status.toLowerCase() == 'pending_payment' ||
+      status.toLowerCase() == 'pending';
+
+  bool get isConfirmed => status.toLowerCase() == 'confirmed';
+  bool get isCancelled => status.toLowerCase() == 'cancelled';
+
+  factory BookingRecord.fromJson(Map<String, dynamic> json) {
+    final rawSeats = json['seats'];
+    final seats = <BookingSeat>[];
+
+    if (rawSeats is List) {
+      for (final item in rawSeats) {
+        if (item is Map) {
+          final map = Map<String, dynamic>.from(item);
+          final seatId = _readString(map['trip_seat_id'] ?? map['id']);
+
+          if (seatId.isNotEmpty) {
+            seats.add(
+              BookingSeat(
+                id: seatId,
+                tripId: _readString(map['trip_id']),
+                seatLabel: _readString(map['seat_label']).toUpperCase(),
+                seatStatus: _readString(map['seat_status']).isEmpty
+                    ? 'unknown'
+                    : _readString(map['seat_status']).toLowerCase(),
+                seatFare: _readDouble(map['seat_price']),
+                currency: _readString(map['currency']).isEmpty
+                    ? 'ETB'
+                    : _readString(map['currency']),
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    seats.sort();
+
+    return BookingRecord(
+      id: _readString(json['id'] ?? json['booking_id']),
+      tripId: _readString(json['trip_id']),
+      status: _readString(json['status']).isEmpty
+          ? 'unknown'
+          : _readString(json['status']),
+      totalAmount: _readDouble(
+        json['total_amount'] ?? json['total_price'] ?? json['amount'],
+      ),
+      currency: _readString(json['currency']).isEmpty
+          ? 'ETB'
+          : _readString(json['currency']),
+      createdAt: _readDateTime(json['created_at']),
+      bookingReference: _optionalString(
+        json['booking_reference'] ?? json['reference'],
+      ),
+      passengerName: _optionalString(json['passenger_name']),
+      passengerPhone: _optionalString(json['passenger_phone']),
+      passengerEmail: _optionalString(json['passenger_email']),
+      seats: List.unmodifiable(seats),
+    );
+  }
+}
+
+class BookingService {
+  BookingService({required ApiClient apiClient}) : _apiClient = apiClient;
+
+  final ApiClient _apiClient;
+
+  static const String _bookingsEndpoint = 'bookings';
+  static const int maximumSeatsPerBooking = 10;
+
+  Future<TripSeatInventory> loadTripSeatInventory(String tripId) async {
+    _validateId(tripId, 'Trip ID');
+
+    try {
+      final response = await _apiClient.get<dynamic>(
+        'trips/${Uri.encodeComponent(tripId)}/seats',
+      );
+
+      final data = _extractMap(response);
+      final inventory = TripSeatInventory.fromJson(data);
+
+      if (inventory.tripId.isNotEmpty && inventory.tripId != tripId) {
+        throw const FormatException(
+          'The returned seat inventory belongs to another trip.',
+        );
+      }
+
+      return inventory;
+    } catch (error) {
+      throw _mapException(error);
+    }
+  }
+
+  Future<List<BookingSeat>> loadTripSeats(String tripId) async {
+    final inventory = await loadTripSeatInventory(tripId);
+    return List.unmodifiable(inventory.seats.where((seat) => seat.isAvailable));
+  }
+
+  Future<BookingRecord> createBooking(BookingCreateRequest request) async {
+    request.validate();
+
+    try {
+      final response = await _apiClient.post<dynamic>(
+        _bookingsEndpoint,
+        data: request.toJson(),
+      );
+
+      final data = _extractMap(response);
+      final booking = BookingRecord.fromJson(data);
+
+      if (booking.id.isEmpty) {
+        throw const FormatException(
+          'The server did not return a valid booking ID.',
+        );
+      }
+
+      if (booking.tripId.isNotEmpty && booking.tripId != request.tripId) {
+        throw const FormatException(
+          'The returned booking belongs to another trip.',
+        );
+      }
+
+      return booking;
+    } catch (error) {
+      throw _mapException(error);
+    }
+  }
+
+  Future<List<BookingRecord>> getMyBookings() async {
+    try {
+      final response = await _apiClient.get<dynamic>(_bookingsEndpoint);
+      final items = _extractList(response);
+
+      final bookings = items
+          .map((item) {
+            if (item is! Map) {
+              throw const FormatException(
+                'Invalid booking item returned by the server.',
+              );
+            }
+
+            return BookingRecord.fromJson(Map<String, dynamic>.from(item));
+          })
+          .toList(growable: false);
+
+      return List.unmodifiable(bookings);
+    } catch (error) {
+      throw _mapException(error);
+    }
+  }
+
+  Future<BookingRecord> getBookingById(String bookingId) async {
+    _validateId(bookingId, 'Booking ID');
+
+    try {
+      final response = await _apiClient.get<dynamic>(
+        '$_bookingsEndpoint/${Uri.encodeComponent(bookingId)}',
+      );
+
+      final booking = BookingRecord.fromJson(_extractMap(response));
+
+      if (booking.id.isEmpty) {
+        throw const FormatException('The server returned an invalid booking.');
+      }
+
+      return booking;
+    } catch (error) {
+      throw _mapException(error);
+    }
+  }
+
+  Future<BookingRecord> cancelBooking(
+    String bookingId, {
+    String? reason,
+  }) async {
+    _validateId(bookingId, 'Booking ID');
+
+    try {
+      final response = await _apiClient.post<dynamic>(
+        '$_bookingsEndpoint/${Uri.encodeComponent(bookingId)}/cancel',
+        data: reason == null || reason.trim().isEmpty
+            ? <String, dynamic>{}
+            : <String, dynamic>{'reason': reason.trim()},
+      );
+
+      final booking = BookingRecord.fromJson(_extractMap(response));
+
+      if (booking.id.isEmpty) {
+        throw const FormatException('The cancellation response is invalid.');
+      }
+
+      return booking;
+    } catch (error) {
+      throw _mapException(error);
+    }
+  }
+
+  Future<void> validateSelectedSeats({
+    required String tripId,
+    required List<String> selectedSeatIds,
+  }) async {
+    _validateId(tripId, 'Trip ID');
+
+    if (selectedSeatIds.isEmpty) {
+      throw const BookingServiceException(
+        message: 'Select at least one seat.',
+        code: 'NO_SEATS_SELECTED',
+      );
+    }
+
+    if (selectedSeatIds.length > maximumSeatsPerBooking) {
+      throw const BookingServiceException(
+        message: 'You can select a maximum of 10 seats.',
+        code: 'SEAT_LIMIT_EXCEEDED',
+      );
+    }
+
+    final uniqueIds = selectedSeatIds.toSet();
+
+    if (uniqueIds.length != selectedSeatIds.length) {
+      throw const BookingServiceException(
+        message: 'Duplicate seat selections are not allowed.',
+        code: 'DUPLICATE_SEATS',
+      );
+    }
+
+    final inventory = await loadTripSeatInventory(tripId);
+
+    final availableIds = inventory.seats
+        .where((seat) => seat.isAvailable)
+        .map((seat) => seat.id)
+        .toSet();
+
+    final unavailable = uniqueIds.difference(availableIds);
+
+    if (unavailable.isNotEmpty) {
+      throw const BookingServiceException(
+        message:
+            'One or more selected seats are no longer available. '
+            'Please refresh the seat map.',
+        code: 'SEATS_UNAVAILABLE',
+      );
+    }
+  }
+
+  Map<String, dynamic> _extractMap(dynamic response) {
+    dynamic data = response;
+
+    if (data is String) {
+      data = jsonDecode(data);
+    }
+
+    if (data is Map) {
+      final map = Map<String, dynamic>.from(data);
+
+      if (map['data'] is Map) {
+        return Map<String, dynamic>.from(map['data'] as Map);
+      }
+
+      return map;
+    }
+
+    throw const FormatException(
+      'The server returned an invalid object response.',
+    );
+  }
+
+  List<dynamic> _extractList(dynamic response) {
+    dynamic data = response;
+
+    if (data is String) {
+      data = jsonDecode(data);
+    }
+
+    if (data is List) {
+      return data;
+    }
+
+    if (data is Map) {
+      final map = Map<String, dynamic>.from(data);
+
+      if (map['data'] is List) {
+        return List<dynamic>.from(map['data'] as List);
+      }
+
+      if (map['items'] is List) {
+        return List<dynamic>.from(map['items'] as List);
+      }
+
+      if (map['results'] is List) {
+        return List<dynamic>.from(map['results'] as List);
+      }
+    }
+
+    throw const FormatException('The server returned an invalid booking list.');
+  }
+
+  BookingServiceException _mapException(Object error) {
+    if (error is BookingServiceException) {
+      return error;
+    }
+
+    if (error is ApiException) {
+      return BookingServiceException(
+        message: _friendlyApiMessage(error),
+        statusCode: error.statusCode,
+        cause: error,
+        code: 'API_ERROR',
+      );
+    }
+
+    if (error is FormatException) {
+      return BookingServiceException(
+        message:
+            'The server returned invalid booking data. '
+            'Please try again later.',
+        code: 'INVALID_SERVER_RESPONSE',
+        cause: error,
+      );
+    }
+
+    return BookingServiceException(
+      message:
+          'An unexpected booking error occurred. '
+          'Please try again.',
+      code: 'UNKNOWN_ERROR',
+      cause: error,
+    );
+  }
+
+  String _friendlyApiMessage(ApiException error) {
+    if (error.isCancelled) {
+      return 'The request was cancelled.';
+    }
+
+    if (error.isTimeout) {
+      return 'The server took too long to respond. '
+          'Check your connection and try again.';
+    }
+
+    if (error.isNetworkError) {
+      return 'Unable to connect to SmartTrip servers. '
+          'Check your internet connection.';
+    }
+
+    switch (error.statusCode) {
+      case 400:
+        return error.message.isNotEmpty
+            ? error.message
+            : 'The booking request is invalid.';
+
+      case 401:
+        return 'Your session has expired. Please sign in again.';
+
+      case 403:
+        return 'You are not authorized to perform this action.';
+
+      case 404:
+        return 'The requested trip or booking could not be found.';
+
+      case 409:
+        return 'The selected seat is no longer available, '
+            'or the booking conflicts with existing data.';
+
+      case 422:
+        return error.message.isNotEmpty
+            ? error.message
+            : 'Please check the submitted booking information.';
+
+      case 429:
+        return 'Too many requests. Please wait and try again.';
+
+      case 500:
+      case 502:
+      case 503:
+      case 504:
+        return 'SmartTrip server is temporarily unavailable. '
+            'Please try again later.';
+
+      default:
+        return error.message.isNotEmpty
+            ? error.message
+            : 'A booking request failed.';
+    }
+  }
+
+  static void _validateId(String value, String fieldName) {
+    if (value.trim().isEmpty) {
+      throw BookingServiceException(
+        message: '$fieldName is required.',
+        code: 'INVALID_ID',
+      );
+    }
+  }
+}
+
+String _readString(dynamic value) {
+  if (value == null) return '';
+  return value.toString().trim();
+}
+
+String? _optionalString(dynamic value) {
+  final result = _readString(value);
+  return result.isEmpty ? null : result;
+}
+
+double _readDouble(dynamic value) {
+  if (value is num) {
+    return value.isFinite ? value.toDouble() : 0;
+  }
+  if (value is String) {
+    final parsed = double.tryParse(value.trim());
+    if (parsed != null && parsed.isFinite) return parsed;
+  }
+  return 0;
+}
+
+int _readInt(dynamic value, {required int fallback}) {
+  if (value is int) return value;
+  if (value is num && value.isFinite) return value.toInt();
+  if (value is String) {
+    return int.tryParse(value.trim()) ?? fallback;
+  }
+  return fallback;
+}
+
+DateTime? _readDateTime(dynamic value) {
+  if (value == null) return null;
+  if (value is DateTime) return value;
+  if (value is String) {
+    return DateTime.tryParse(value);
+  }
+  return null;
+}
+`n==========================================================================================`nFILE: mobile\lib\core\app_router.dart`n==========================================================================================
+library;
+
+import 'package:flutter/material.dart';
+
+/// Application route constants for SmartTrip Ethiopia.
+abstract final class AppRoutes {
+  AppRoutes._();
+
+  static const String splash = '/';
+  static const String onboarding = '/onboarding';
+  static const String home = '/home';
+
+  static const String login = '/login';
+  static const String register = '/register';
+  static const String forgotPassword = '/forgot-password';
+
+  static const String search = '/search';
+  static const String tripDetails = '/trip-details';
+
+  static const String seatSelection = '/seat-selection';
+  static const String booking = '/booking';
+  static const String bookingConfirmation = '/booking-confirmation';
+  static const String payment = '/payment';
+
+  static const String tickets = '/tickets';
+  static const String notifications = '/notifications';
+  static const String profile = '/profile';
+  static const String support = '/support';
+
+  static const String management = '/management';
+
+  static const Set<String> publicRoutes = <String>{
+    splash,
+    onboarding,
+    login,
+    register,
+    forgotPassword,
+  };
+
+  static const Set<String> all = <String>{
+    splash,
+    onboarding,
+    home,
+    login,
+    register,
+    forgotPassword,
+    search,
+    tripDetails,
+    seatSelection,
+    booking,
+    bookingConfirmation,
+    payment,
+    tickets,
+    notifications,
+    profile,
+    support,
+    management,
+  };
+}
+
+typedef AppRouteBuilder = Widget Function(BuildContext context);
+typedef AppArgumentRouteBuilder =
+    Widget Function(BuildContext context, Object? arguments);
+typedef AuthStateProvider = bool Function();
+
+@immutable
+class TripDetailsArguments {
+  const TripDetailsArguments({required this.tripId});
+
+  final String tripId;
+
+  void validate() {
+    _requireIdentifier(tripId, 'tripId');
+  }
+}
+
+@immutable
+class SeatSelectionArguments {
+  const SeatSelectionArguments({
+    required this.tripId,
+    this.farePerSeat,
+    this.currency = 'ETB',
+    this.tripTitle,
+    this.origin,
+    this.destination,
+    this.departureAt,
+  });
+
+  final String tripId;
+  final double? farePerSeat;
+  final String currency;
+  final String? tripTitle;
+  final String? origin;
+  final String? destination;
+  final DateTime? departureAt;
+
+  void validate() {
+    _requireIdentifier(tripId, 'tripId');
+
+    if (farePerSeat != null && (!farePerSeat!.isFinite || farePerSeat! < 0)) {
+      throw ArgumentError('farePerSeat must be a finite non-negative value.');
+    }
+
+    if (currency.trim().isEmpty) {
+      throw ArgumentError('currency must not be empty.');
+    }
+  }
+}
+
+@immutable
+class BookingArguments {
+  const BookingArguments({
+    required this.tripId,
+    required this.userId,
+    this.selectedSeatIds = const <String>[],
+    this.totalAmount = 0.0,
+  });
+
+  final String tripId;
+  final String userId;
+  final List<String> selectedSeatIds;
+  final double totalAmount;
+
+  void validate() {
+    _requireIdentifier(tripId, 'tripId');
+    _requireIdentifier(userId, 'userId');
+
+    if (selectedSeatIds.any((String id) => id.trim().isEmpty)) {
+      throw ArgumentError('Selected seat identifiers cannot be empty.');
+    }
+
+    if (selectedSeatIds.toSet().length != selectedSeatIds.length) {
+      throw ArgumentError('Duplicate seat identifiers are not allowed.');
+    }
+
+    if (!totalAmount.isFinite || totalAmount < 0) {
+      throw ArgumentError('Total amount must be a finite non-negative value.');
+    }
+  }
+}
+
+@immutable
+class BookingConfirmationArguments {
+  const BookingConfirmationArguments({
+    required this.bookingId,
+    required this.bookingReference,
+    required this.totalAmount,
+  });
+
+  final String bookingId;
+  final String bookingReference;
+  final double totalAmount;
+
+  void validate() {
+    _requireIdentifier(bookingId, 'bookingId');
+    _requireIdentifier(bookingReference, 'bookingReference');
+
+    if (!totalAmount.isFinite || totalAmount < 0) {
+      throw ArgumentError('Total amount must be a finite non-negative value.');
+    }
+  }
+}
+
+@immutable
+class PaymentArguments {
+  const PaymentArguments({
+    required this.bookingId,
+    this.amount = 0.0,
+    this.currency = 'ETB',
+    this.origin,
+    this.destination,
+    this.departureDate,
+    this.seatNumbers = const <String>[],
+  });
+
+  final String bookingId;
+  final double amount;
+  final String currency;
+  final String? origin;
+  final String? destination;
+  final DateTime? departureDate;
+  final List<String> seatNumbers;
+
+  void validate() {
+    _requireIdentifier(bookingId, 'bookingId');
+
+    if (!amount.isFinite || amount < 0) {
+      throw ArgumentError('amount must be a finite non-negative value.');
+    }
+
+    if (currency.trim().isEmpty) {
+      throw ArgumentError('currency must not be empty.');
+    }
+  }
+}
+
+void _requireIdentifier(String value, String fieldName) {
+  if (value.trim().isEmpty) {
+    throw ArgumentError.value(
+      value,
+      fieldName,
+      'Identifier must not be empty.',
+    );
+  }
+}
+
+String? _validateRouteArguments(String routeName, Object? arguments) {
+  switch (routeName) {
+    case AppRoutes.tripDetails:
+      if (arguments is! TripDetailsArguments) {
+        return 'TripDetailsArguments are required.';
+      }
+      try {
+        arguments.validate();
+      } on ArgumentError catch (error) {
+        return error.message.toString();
+      }
+      return null;
+
+    case AppRoutes.seatSelection:
+      if (arguments is! SeatSelectionArguments) {
+        return 'SeatSelectionArguments are required.';
+      }
+      try {
+        arguments.validate();
+      } on ArgumentError catch (error) {
+        return error.message.toString();
+      }
+      return null;
+
+    case AppRoutes.booking:
+      if (arguments is! BookingArguments) {
+        return 'BookingArguments are required.';
+      }
+      try {
+        arguments.validate();
+      } on ArgumentError catch (error) {
+        return error.message.toString();
+      }
+      return null;
+
+    case AppRoutes.bookingConfirmation:
+      if (arguments is! BookingConfirmationArguments) {
+        return 'BookingConfirmationArguments are required.';
+      }
+      try {
+        arguments.validate();
+      } on ArgumentError catch (error) {
+        return error.message.toString();
+      }
+      return null;
+
+    case AppRoutes.payment:
+      if (arguments is! PaymentArguments) {
+        return 'PaymentArguments are required.';
+      }
+      try {
+        arguments.validate();
+      } on ArgumentError catch (error) {
+        return error.message.toString();
+      }
+      return null;
+
+    default:
+      return null;
+  }
+}
+
+/// Centralized, production-oriented route registry and navigation guard.
+abstract final class AppRouter {
+  AppRouter._();
+
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
+
+  static Map<String, WidgetBuilder> _builders = const <String, WidgetBuilder>{};
+  static Map<String, AppArgumentRouteBuilder> _argumentBuilders =
+      const <String, AppArgumentRouteBuilder>{};
+  static AuthStateProvider? _isAuthenticated;
+  static bool _configured = false;
+
+  static bool get isConfigured => _configured;
+
+  static Set<String> get registeredRoutes => <String>{
+    ..._builders.keys,
+    ..._argumentBuilders.keys,
+  };
+
+  static void configure({
+    required Map<String, WidgetBuilder> routes,
+    Map<String, AppArgumentRouteBuilder> argumentRoutes =
+        const <String, AppArgumentRouteBuilder>{},
+    AuthStateProvider? isAuthenticated,
+  }) {
+    if (routes.isEmpty && argumentRoutes.isEmpty) {
+      throw ArgumentError('At least one route builder must be registered.');
+    }
+
+    final Map<String, WidgetBuilder> standardRoutes =
+        Map<String, WidgetBuilder>.from(routes);
+    final Map<String, AppArgumentRouteBuilder> dynamicRoutes =
+        Map<String, AppArgumentRouteBuilder>.from(argumentRoutes);
+
+    final Set<String> allRegisteredNames = <String>{
+      ...standardRoutes.keys,
+      ...dynamicRoutes.keys,
+    };
+
+    final List<String> invalidRoutes = allRegisteredNames
+        .where(
+          (String name) => name.trim().isEmpty || !AppRoutes.all.contains(name),
+        )
+        .toList(growable: false);
+
+    if (invalidRoutes.isNotEmpty) {
+      throw ArgumentError(
+        'Unrecognized route names: ${invalidRoutes.join(', ')}',
+      );
+    }
+
+    final Set<String> duplicateRoutes = standardRoutes.keys
+        .toSet()
+        .intersection(dynamicRoutes.keys.toSet());
+
+    if (duplicateRoutes.isNotEmpty) {
+      throw ArgumentError(
+        'Routes cannot have both standard and argument-aware builders: '
+        '${duplicateRoutes.join(', ')}',
+      );
+    }
+
+    if (!standardRoutes.containsKey(AppRoutes.splash)) {
+      throw ArgumentError(
+        'A standard splash route builder must be registered.',
+      );
+    }
+
+    if (!standardRoutes.containsKey(AppRoutes.home)) {
+      throw ArgumentError('A standard home route builder must be registered.');
+    }
+
+    final Set<String> requiredArgumentRoutes = <String>{
+      AppRoutes.tripDetails,
+      AppRoutes.seatSelection,
+      AppRoutes.booking,
+      AppRoutes.bookingConfirmation,
+      AppRoutes.payment,
+    };
+
+    for (final String routeName in requiredArgumentRoutes) {
+      if (standardRoutes.containsKey(routeName)) {
+        throw ArgumentError(
+          '$routeName requires an argument-aware route builder.',
+        );
+      }
+    }
+
+    _builders = Map<String, WidgetBuilder>.unmodifiable(standardRoutes);
+    _argumentBuilders = Map<String, AppArgumentRouteBuilder>.unmodifiable(
+      dynamicRoutes,
+    );
+    _isAuthenticated = isAuthenticated;
+    _configured = true;
+
+    debugPrint(
+      '[SmartTrip Router] Registered '
+      '${allRegisteredNames.length} application routes.',
+    );
+  }
+
+  /// Clears back-stack and navigates cleanly to [AppRoutes.home] after login.
+  static Future<void> navigateToHome(BuildContext? context) async {
+    final NavigatorState? navigator = context != null && context.mounted
+        ? Navigator.of(context)
+        : navigatorKey.currentState;
+
+    if (navigator == null) {
+      debugPrint('[SmartTrip Router] Navigator unavailable for home redirect.');
+      return;
+    }
+
+    await navigator.pushNamedAndRemoveUntil(
+      AppRoutes.home,
+      (Route<dynamic> route) => false,
+    );
+  }
+
+  static Route<dynamic> onGenerateRoute(RouteSettings settings) {
+    final String? name = settings.name;
+
+    if (!_configured || name == null || name.isEmpty) {
+      return _errorRoute(settings, 'Invalid or unconfigured route.');
+    }
+
+    final bool authenticated = _isAuthenticated?.call() ?? true;
+    final bool isPublic = AppRoutes.publicRoutes.contains(name);
+
+    if (!authenticated && !isPublic && name != AppRoutes.home) {
+      return _buildRoute(
+        RouteSettings(name: AppRoutes.login, arguments: settings.arguments),
+        AppRoutes.login,
+        null,
+      );
+    }
+
+    final String? validationError = _validateRouteArguments(
+      name,
+      settings.arguments,
+    );
+    if (validationError != null) {
+      return _errorRoute(settings, validationError);
+    }
+
+    return _buildRoute(settings, name, settings.arguments);
+  }
+
+  static Route<dynamic> _buildRoute(
+    RouteSettings settings,
+    String targetRoute,
+    Object? arguments,
+  ) {
+    final AppArgumentRouteBuilder? argBuilder = _argumentBuilders[targetRoute];
+    if (argBuilder != null) {
+      return MaterialPageRoute<dynamic>(
+        settings: settings,
+        builder: (BuildContext context) => argBuilder(context, arguments),
+      );
+    }
+
+    final WidgetBuilder? builder = _builders[targetRoute];
+    if (builder != null) {
+      return MaterialPageRoute<dynamic>(settings: settings, builder: builder);
+    }
+
+    return _errorRoute(settings, 'Route "$targetRoute" was not found.');
+  }
+
+  static Route<dynamic> onUnknownRoute(RouteSettings settings) {
+    return _errorRoute(settings, 'Unknown route: ${settings.name ?? ''}');
+  }
+
+  static Route<dynamic> _errorRoute(RouteSettings settings, String message) {
+    return MaterialPageRoute<dynamic>(
+      settings: settings,
+      builder: (BuildContext context) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Navigation Error')),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(message, textAlign: TextAlign.center),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+`n==========================================================================================`nFILE: mobile\lib\core\app_services.dart`n==========================================================================================
+/// SmartTrip Ethiopia
+///
+/// Centralized application dependency container.
+///
+/// Architecture:
+///
+/// AppServices
+///   â”œâ”€â”€ ApiClient
+///   â”œâ”€â”€ AuthService
+///   â”‚     â””â”€â”€ FlutterSecureStorage
+///   â”œâ”€â”€ BookingService
+///   â”‚     â””â”€â”€ ApiClient
+///   â”œâ”€â”€ PaymentService
+///   â”œâ”€â”€ NotificationService
+///   â””â”€â”€ TransportService
+///
+/// Design principles:
+/// - Single shared HTTP client.
+/// - Explicit dependency injection.
+/// - Lazy service initialization.
+/// - Centralized session restoration.
+/// - Idempotent application initialization.
+/// - No hardcoded credentials or user identifiers.
+/// - No mock booking data.
+///
+/// Note:
+/// PaymentService, NotificationService and TransportService
+/// are registered only when their existing constructors and
+/// implementations are verified. They are not instantiated
+/// speculatively in this service container.
+
+library;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'api_client.dart';
+import '../services/auth_service.dart';
+import '../services/booking_service.dart';
+
+// Application-wide service container.
+///
+/// Access through:
+///
+/// AppServices.instance.apiClient
+/// AppServices.instance.authService
+/// AppServices.instance.bookingService
+class AppServices {
+  AppServices._internal();
+
+  /// The single application-wide instance.
+  static final AppServices instance = AppServices._internal();
+
+  /// Secure storage configuration.
+  ///
+  /// Authentication credentials must never be stored in
+  /// ordinary application preferences.
+  static const FlutterSecureStorage secureStorage = FlutterSecureStorage();
+
+  /// Shared HTTP client.
+  ///
+  /// All authenticated services should use this instance.
+  late final ApiClient apiClient = ApiClient();
+
+  /// Authentication service.
+  ///
+  /// Uses the same ApiClient as the booking service.
+  late final AuthService authService = AuthService(
+    apiClient: apiClient,
+    secureStorage: secureStorage,
+  );
+
+  /// Booking service.
+  ///
+  /// The backend remains authoritative for:
+  /// - Seat availability.
+  /// - Fare calculation.
+  /// - Booking status.
+  /// - Booking reference.
+  late final BookingService bookingService = BookingService(
+    apiClient: apiClient,
+  );
+
+  Future<void>? _initializationFuture;
+
+  bool _isInitialized = false;
+
+  bool _isInitializing = false;
+
+  /// Indicates whether initialization has completed.
+  bool get isInitialized => _isInitialized;
+
+  /// Indicates whether initialization is in progress.
+  bool get isInitializing => _isInitializing;
+
+  /// Initializes shared application dependencies and restores
+  /// the user's authentication session.
+  ///
+  /// Multiple calls share one initialization operation.
+  Future<void> initialize() {
+    if (_isInitialized) {
+      return Future<void>.value();
+    }
+
+    return _initializationFuture ??= _initializeInternal();
+  }
+
+  Future<void> _initializeInternal() async {
+    _isInitializing = true;
+
+    try {
+      // Restore the previously saved authentication session.
+      //
+      // The AuthService is responsible for validating and
+      // restoring its stored credentials.
+      await authService.restoreSession();
+
+      _isInitialized = true;
+    } catch (error, stackTrace) {
+      // Session restoration failure should not prevent the
+      // user from opening the application.
+      //
+      // The login flow can authenticate the user again.
+      debugPrint('SmartTrip: Session restoration failed.');
+
+      debugPrint('SmartTrip initialization details: $error');
+
+      debugPrintStack(stackTrace: stackTrace);
+
+      _isInitialized = true;
+    } finally {
+      _isInitializing = false;
+    }
+  }
+
+  /// Logs out the current user.
+  ///
+  /// Authentication credentials are cleared through AuthService.
+  /// Other application services remain available.
+  Future<void> logout() async {
+    await authService.logout();
+  }
+
+  /// Clears the shared API authentication token.
+  ///
+  /// Use this only when the authentication service has already
+  /// invalidated the local session.
+  void clearApiAuthentication() {
+    apiClient.clearAccessToken();
+  }
+}
+`n==========================================================================================`nFILE: C:\src\SmartTrip Ethiopia\backend\app\services\booking_service.py`n==========================================================================================
+"""
+SmartTrip Ethiopia â€” Booking Service
+
+Responsibilities:
+- Create and validate passenger bookings.
+- Lock selected seats to prevent concurrent double-booking.
+- Calculate fares and booking totals.
+- Reserve seats with an expiry time.
+- Retrieve booking details and passenger booking history.
+- Confirm bookings after successful payment.
+- Cancel bookings and release reserved seats.
+- Expire unpaid bookings.
+
+Important:
+- Uses the existing SQLAlchemy models and database schema.
+- Does not create, drop, or alter database tables.
+- Does not process payments directly.
+- Payment confirmation must be initiated by a trusted backend payment workflow.
+"""
+
+from __future__ import annotations
+
+import logging
+import secrets
+import string
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
+from uuid import UUID
+
+from fastapi import HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.models import Booking, BookingSeat, Trip, TripSeat
+
+logger = logging.getLogger("smarttrip.booking_service")
+
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+DEFAULT_BOOKING_HOLD_MINUTES = 10
+MAX_BOOKING_SEATS = 20
+MONEY_PLACES = Decimal("0.01")
+ZERO_MONEY = Decimal("0.00")
+BOOKABLE_TRIP_STATUSES = {"scheduled", "active", "open", "boarding"}
+
+
+# ---------------------------------------------------------------------------
+# Common helpers
+# ---------------------------------------------------------------------------
+
+def _now() -> datetime:
+    """Return a timezone-aware UTC timestamp."""
+    return datetime.now(timezone.utc)
+
+
+def _money(value: Any) -> Decimal:
+    """Convert a numeric amount into a two-decimal monetary value."""
+    return Decimal(str(value)).quantize(
+        MONEY_PLACES,
+        rounding=ROUND_HALF_UP,
+    )
+
+
+def _enum_value(value: Any) -> str:
+    """Normalize a string or Python enum to its database value."""
+    return str(getattr(value, "value", value)).strip().lower()
+
+
+def _field(model: type, *names: str) -> Any:
+    """Find the first existing mapped field on a model."""
+    for name in names:
+        if hasattr(model, name):
+            return getattr(model, name)
+
+    raise RuntimeError(
+        f"{model.__name__} is missing an expected field: "
+        f"{', '.join(names)}"
+    )
+
+
+def _instance_field(instance: Any, *names: str) -> Any:
+    """Read the first existing attribute from a model instance."""
+    for name in names:
+        if hasattr(instance, name):
+            return getattr(instance, name)
+
+    raise RuntimeError(
+        f"{type(instance).__name__} is missing an expected attribute: "
+        f"{', '.join(names)}"
+    )
+
+
+def _set_instance_field(
+    instance: Any,
+    value: Any,
+    *names: str,
+) -> None:
+    """Set the first existing attribute on a model instance."""
+    for name in names:
+        if hasattr(instance, name):
+            setattr(instance, name, value)
+            return
+
+    raise RuntimeError(
+        f"{type(instance).__name__} is missing an expected field: "
+        f"{', '.join(names)}"
+    )
+
+
+def _enum_member_for_field(
+    model: type,
+    field_names: tuple[str, ...],
+    value: str,
+) -> Any:
+    """
+    Return the Python enum member expected by a mapped SQLAlchemy field.
+
+    SQLAlchemy Enum columns may use a Python Enum class. This helper supports
+    that case and also supports columns configured to accept plain strings.
+    """
+    for name in field_names:
+        if not hasattr(model, name):
+            continue
+
+        column = getattr(model, name).property.columns[0]
+        enum_class = getattr(column.type, "enum_class", None)
+
+        if enum_class is None:
+            continue
+
+        for member in enum_class:
+            if _enum_value(member) == value.lower():
+                return member
+
+            if member.name.lower() == value.lower():
+                return member
+
+        raise RuntimeError(
+            f"Enum value {value!r} is not supported by "
+            f"{model.__name__}.{name}."
+        )
+
+    return value
+
+
+def _status_value(
+    model: type,
+    value: str,
+    *field_names: str,
+) -> Any:
+    """Resolve a status value for the model's mapped enum column."""
+    return _enum_member_for_field(model, field_names, value)
+
+
+def _not_found(message: str = "Booking was not found.") -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=message,
+    )
+
+
+def _conflict(message: str) -> HTTPException:
+    logger.warning("[SmartTrip Booking 409] %s", message)
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=message,
+    )
+
+
+def _invalid(message: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail=message,
+    )
+
+
+def _database_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="The booking service is temporarily unavailable.",
+    )
+
+
+def _commit_or_rollback(db: Session) -> None:
+    """Commit the current transaction and translate database errors."""
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise _conflict(
+            f"The booking conflicts with an existing database record ({exc.orig})."
+        ) from None
+    except SQLAlchemyError:
+        db.rollback()
+        raise _database_unavailable() from None
+
+
+def _generate_booking_reference() -> str:
+    """
+    Generate a human-readable reference.
+
+    The database unique constraint remains the final protection against
+    reference collisions.
+    """
+    alphabet = string.ascii_uppercase + string.digits
+    suffix = "".join(secrets.choice(alphabet) for _ in range(8))
+    return f"ST{suffix}"
+
+
+def _booking_hold_minutes() -> int:
+    """Use a configured hold duration if one exists; otherwise use 10 minutes."""
+    for name in (
+        "booking_hold_minutes",
+        "booking_expiry_minutes",
+        "reservation_hold_minutes",
+    ):
+        value = getattr(settings, name, None)
+
+        if value is not None:
+            try:
+                minutes = int(value)
+            except (TypeError, ValueError):
+                continue
+
+            if 1 <= minutes <= 120:
+                return minutes
+
+    return DEFAULT_BOOKING_HOLD_MINUTES
+
+
+def _is_deleted(instance: Any) -> bool:
+    return getattr(instance, "deleted_at", None) is not None
+
+
+# ---------------------------------------------------------------------------
+# Trip and seat validation
+# ---------------------------------------------------------------------------
+
+def _get_trip_for_update(
+    db: Session,
+    trip_id: UUID,
+) -> Trip:
+    """
+    Lock the trip row while creating a booking.
+
+    Selected seat rows are also locked individually. PostgreSQL row locks
+    coordinate concurrent booking transactions across application workers.
+    """
+    trip_id_column = _field(Trip, "id")
+    statement = (
+        select(Trip)
+        .where(trip_id_column == trip_id)
+        .with_for_update()
+    )
+
+    trip = db.scalar(statement)
+
+    if trip is None or _is_deleted(trip):
+        raise _not_found("Trip was not found.")
+
+    trip_status = _enum_value(
+        _instance_field(trip, "trip_status", "status")
+    )
+
+    if trip_status not in BOOKABLE_TRIP_STATUSES:
+        raise _conflict(
+            f"Trip status '{trip_status}' is not accepting new bookings."
+        )
+
+    departure = _instance_field(
+        trip,
+        "departure_time",
+        "scheduled_departure",
+        "departure_at",
+    )
+
+    if departure is not None:
+        now = _now()
+
+        if departure.tzinfo is None:
+            departure = departure.replace(tzinfo=timezone.utc)
+
+        if departure <= now:
+            raise _conflict(
+                f"Trip departure time ({departure.isoformat()}) has already passed (now={now.isoformat()})."
+            )
+
+    return trip
+
+
+def _get_locked_seats(
+    db: Session,
+    trip_id: UUID,
+    seat_ids: list[UUID],
+) -> list[TripSeat]:
+    """Retrieve and lock the requested seats in deterministic order."""
+    if not seat_ids:
+        raise _invalid("Select at least one seat.")
+
+    if len(seat_ids) > MAX_BOOKING_SEATS:
+        raise _invalid(
+            f"A booking cannot contain more than {MAX_BOOKING_SEATS} seats."
+        )
+
+    if len(seat_ids) != len(set(seat_ids)):
+        raise _invalid("Duplicate seat IDs are not allowed.")
+
+    seat_id_column = _field(TripSeat, "id")
+    seat_trip_column = _field(TripSeat, "trip_id")
+
+    statement = (
+        select(TripSeat)
+        .where(
+            seat_trip_column == trip_id,
+            seat_id_column.in_(seat_ids),
+        )
+        .order_by(seat_id_column)
+        .with_for_update()
+    )
+
+    seats = list(db.scalars(statement).all())
+
+    if len(seats) != len(seat_ids):
+        raise _invalid(
+            "One or more selected seats do not belong to this trip."
+        )
+
+    return seats
+
+
+def _ensure_seats_available(seats: list[TripSeat]) -> None:
+    for seat in seats:
+        seat_status = _enum_value(
+            _instance_field(seat, "seat_status", "status")
+        )
+
+        if seat_status != "available":
+            label = getattr(seat, "seat_label", None) or getattr(seat, "seat_number", None) or seat.id
+            raise _conflict(
+                f"Seat {label} status is '{seat_status}' (not available)."
+            )
+
+
+def _set_seat_status(seat: TripSeat, value: str) -> None:
+    status_value = _status_value(
+        TripSeat,
+        value,
+        ("seat_status", "status"),
+    )
+    _set_instance_field(
+        seat,
+        status_value,
+        "seat_status",
+        "status",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Price calculation
+# ---------------------------------------------------------------------------
+
+def _seat_price(trip: Trip, seat: TripSeat) -> Decimal:
+    """Calculate the price for one seat using the trip fare and seat extra fare."""
+    base_fare = _money(_instance_field(trip, "fare"))
+    extra_fare_value = getattr(seat, "extra_fare", None)
+    extra_fare = _money(extra_fare_value or ZERO_MONEY)
+
+    if base_fare < ZERO_MONEY or extra_fare < ZERO_MONEY:
+        raise _conflict("The trip contains an invalid seat fare.")
+
+    return _money(base_fare + extra_fare)
+
+
+def _calculate_totals(
+    seats: list[TripSeat],
+    trip: Trip,
+) -> dict[str, Decimal]:
+    subtotal = _money(
+        sum(
+            (_seat_price(trip, seat) for seat in seats),
+            start=ZERO_MONEY,
+        )
+    )
+
+    service_fee = ZERO_MONEY
+    discount_amount = ZERO_MONEY
+    total_amount = _money(subtotal + service_fee - discount_amount)
+
+    if total_amount <= ZERO_MONEY:
+        raise _conflict("The booking total must be greater than zero.")
+
+    return {
+        "subtotal": subtotal,
+        "service_fee": service_fee,
+        "discount_amount": discount_amount,
+        "total_amount": total_amount,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Create a booking
+# ---------------------------------------------------------------------------
+
+def create_booking(
+    db: Session,
+    user_id: UUID,
+    payload: Any,
+) -> Booking:
+    """
+    Reserve seats and create a pending-payment booking.
+
+    The caller must pass the authenticated user's UUID, never a user ID
+    supplied directly by an untrusted request body.
+    """
+    try:
+        trip_id = UUID(str(payload.trip_id))
+        seat_ids = [UUID(str(value)) for value in payload.seat_ids]
+    except (ValueError, TypeError, AttributeError):
+        raise _invalid("The trip ID or seat IDs are invalid.") from None
+
+    try:
+        trip = _get_trip_for_update(db, trip_id)
+        seats = _get_locked_seats(db, trip_id, seat_ids)
+        _ensure_seats_available(seats)
+
+        totals = _calculate_totals(seats, trip)
+        currency = str(
+            _instance_field(trip, "currency")
+        ).strip().upper()
+
+        hold_until = _now() + timedelta(
+            minutes=_booking_hold_minutes()
+        )
+
+        booking_status = _status_value(
+            Booking,
+            "pending_payment",
+            ("booking_status", "status"),
+        )
+
+        booking = Booking(
+            booking_reference=_generate_booking_reference(),
+            user_id=user_id,
+            trip_id=trip_id,
+            passenger_name=payload.passenger_name.strip(),
+            passenger_phone=payload.passenger_phone.strip(),
+            passenger_email=(
+                payload.passenger_email.strip().lower()
+                if payload.passenger_email
+                else None
+            ),
+            seat_count=len(seats),
+            subtotal=totals["subtotal"],
+            service_fee=totals["service_fee"],
+            discount_amount=totals["discount_amount"],
+            total_amount=totals["total_amount"],
+            currency=currency,
+            booking_status=booking_status,
+            expires_at=hold_until,
+        )
+
+        db.add(booking)
+        db.flush()
+
+        for seat in seats:
+            booking_seat = BookingSeat(
+                booking_id=booking.id,
+                trip_seat_id=seat.id,
+                seat_price=_seat_price(trip, seat),
+            )
+            db.add(booking_seat)
+
+            _set_seat_status(seat, "reserved")
+
+        available_seats_column = getattr(
+            Trip,
+            "available_seats",
+            None,
+        )
+
+        if available_seats_column is not None:
+            current_available = int(
+                getattr(trip, "available_seats", 0) or 0
+            )
+
+            if current_available < len(seats):
+                raise _conflict(
+                    f"available_seats ({current_available}) is less than requested seats ({len(seats)})."
+                )
+
+            trip.available_seats = current_available - len(seats)
+
+        db.commit()
+        db.refresh(booking)
+
+        return booking
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except IntegrityError as exc:
+        db.rollback()
+        raise _conflict(
+            f"Database integrity conflict while creating booking: {exc.orig}"
+        ) from None
+
+    except SQLAlchemyError:
+        db.rollback()
+        raise _database_unavailable() from None
+
+
+# ---------------------------------------------------------------------------
+# Retrieve bookings
+# ---------------------------------------------------------------------------
+
+def get_booking(
+    db: Session,
+    booking_id: UUID,
+    user_id: UUID,
+) -> Booking:
+    """Retrieve a booking owned by the authenticated user."""
+    statement = select(Booking).where(
+        _field(Booking, "id") == booking_id,
+        _field(Booking, "user_id") == user_id,
+    )
+
+    try:
+        booking = db.scalar(statement)
+
+        if booking is None:
+            raise _not_found()
+
+        return booking
+
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        raise _database_unavailable() from None
+
+
+def get_booking_by_reference(
+    db: Session,
+    booking_reference: str,
+    user_id: UUID,
+) -> Booking:
+    """Retrieve a booking by its reference, restricted to its owner."""
+    reference_column = _field(Booking, "booking_reference")
+
+    statement = select(Booking).where(
+        reference_column == booking_reference.strip().upper(),
+        _field(Booking, "user_id") == user_id,
+    )
+
+    try:
+        booking = db.scalar(statement)
+
+        if booking is None:
+            raise _not_found()
+
+        return booking
+
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        raise _database_unavailable() from None
+
+
+def list_user_bookings(
+    db: Session,
+    user_id: UUID,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+    booking_status: str | None = None,
+) -> dict[str, Any]:
+    """Return paginated booking history for one passenger."""
+    if page < 1:
+        raise _invalid("Page must be greater than or equal to 1.")
+
+    if not 1 <= page_size <= 100:
+        raise _invalid("Page size must be between 1 and 100.")
+
+    filters = [_field(Booking, "user_id") == user_id]
+
+    if booking_status:
+        filters.append(
+            func.lower(
+                _field(Booking, "booking_status", "status").cast(
+                    __import__("sqlalchemy").String
+                )
+            )
+            == booking_status.strip().lower()
+        )
+
+    try:
+        count_statement = (
+            select(func.count())
+            .select_from(Booking)
+            .where(*filters)
+        )
+
+        total = db.scalar(count_statement) or 0
+
+        statement = (
+            select(Booking)
+            .where(*filters)
+            .order_by(_field(Booking, "created_at").desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+
+        items = list(db.scalars(statement).all())
+
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "pages": (total + page_size - 1) // page_size,
+        }
+
+    except SQLAlchemyError:
+        raise _database_unavailable() from None
+
+
+# ---------------------------------------------------------------------------
+# Booking status helpers
+# ---------------------------------------------------------------------------
+
+def _lock_booking(
+    db: Session,
+    booking_id: UUID,
+) -> Booking:
+    statement = (
+        select(Booking)
+        .where(_field(Booking, "id") == booking_id)
+        .with_for_update()
+    )
+
+    booking = db.scalar(statement)
+
+    if booking is None:
+        raise _not_found()
+
+    return booking
+
+
+def _booking_seats(
+    db: Session,
+    booking_id: UUID,
+) -> list[BookingSeat]:
+    statement = select(BookingSeat).where(
+        _field(BookingSeat, "booking_id") == booking_id
+    )
+
+    return list(db.scalars(statement).all())
+
+
+def _lock_trip_seats_for_booking(
+    db: Session,
+    booking_id: UUID,
+) -> list[TripSeat]:
+    booking_seats = _booking_seats(db, booking_id)
+
+    if not booking_seats:
+        return []
+
+    seat_ids = [
+        _instance_field(record, "trip_seat_id")
+        for record in booking_seats
+    ]
+
+    statement = (
+        select(TripSeat)
+        .where(_field(TripSeat, "id").in_(seat_ids))
+        .order_by(_field(TripSeat, "id"))
+        .with_for_update()
+    )
+
+    return list(db.scalars(statement).all())
+
+
+def _restore_trip_availability(
+    db: Session,
+    trip_id: UUID,
+    number_of_seats: int,
+) -> None:
+    """Return released seats to the trip's available-seat counter."""
+    trip = db.scalar(
+        select(Trip)
+        .where(_field(Trip, "id") == trip_id)
+        .with_for_update()
+    )
+
+    if trip is None:
+        return
+
+    available_seats = getattr(trip, "available_seats", None)
+
+    if available_seats is not None:
+        trip.available_seats = int(available_seats) + number_of_seats
+
+
+# ---------------------------------------------------------------------------
+# Confirm booking after trusted payment verification
+# ---------------------------------------------------------------------------
+
+def confirm_booking(
+    db: Session,
+    booking_id: UUID,
+) -> Booking:
+    """
+    Confirm a booking after the payment service verifies successful payment.
+
+    This function does not verify payment-provider callbacks itself. Only a
+    trusted backend payment workflow should call it after verifying the
+    provider response and recording the successful payment.
+    """
+    try:
+        booking = _lock_booking(db, booking_id)
+
+        current_status = _enum_value(
+            _instance_field(booking, "booking_status", "status")
+        )
+
+        if current_status == "confirmed":
+            return booking
+
+        if current_status != "pending_payment":
+            raise _conflict(
+                "Only pending-payment bookings can be confirmed."
+            )
+
+        expires_at = getattr(booking, "expires_at", None)
+
+        if expires_at is not None:
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+            if expires_at <= _now():
+                raise _conflict(
+                    "The booking hold has expired. Create a new booking."
+                )
+
+        seats = _lock_trip_seats_for_booking(db, booking_id)
+
+        if len(seats) != int(
+            _instance_field(booking, "seat_count")
+        ):
+            raise _conflict(
+                "The booking seat records are incomplete."
+            )
+
+        for seat in seats:
+            if _enum_value(
+                _instance_field(seat, "seat_status", "status")
+            ) != "reserved":
+                raise _conflict(
+                    "One or more seats are no longer reserved by this booking."
+                )
+
+        _set_instance_field(
+            booking,
+            _status_value(
+                Booking,
+                "confirmed",
+                ("booking_status", "status"),
+            ),
+            "booking_status",
+            "status",
+        )
+
+        _set_instance_field(
+            booking,
+            _now(),
+            "confirmed_at",
+        )
+
+        for seat in seats:
+            _set_seat_status(seat, "booked")
+
+        db.commit()
+        db.refresh(booking)
+
+        return booking
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError:
+        db.rollback()
+        raise _database_unavailable() from None
+
+
+# ---------------------------------------------------------------------------
+# Cancel booking
+# ---------------------------------------------------------------------------
+
+def cancel_booking(
+    db: Session,
+    booking_id: UUID,
+    user_id: UUID,
+    *,
+    reason: str | None = None,
+    allow_operator: bool = False,
+) -> Booking:
+    """
+    Cancel a booking.
+
+    Passenger cancellation is restricted to the booking owner. A trusted
+    operator/admin workflow may explicitly set allow_operator=True after
+    performing its own authorization.
+
+    Successful payments and refunds must be handled by the payment service.
+    """
+    try:
+        booking = _lock_booking(db, booking_id)
+
+        if not allow_operator and booking.user_id != user_id:
+            raise _not_found()
+
+        current_status = _enum_value(
+            _instance_field(booking, "booking_status", "status")
+        )
+
+        if current_status == "cancelled":
+            return booking
+
+        if current_status in {"completed", "expired"}:
+            raise _conflict(
+                f"A {current_status} booking cannot be cancelled."
+            )
+
+        if current_status == "confirmed":
+            raise _conflict(
+                "This booking is confirmed. Use the authorized cancellation "
+                "and refund workflow before releasing its seats."
+            )
+
+        if current_status != "pending_payment":
+            raise _conflict("This booking cannot be cancelled.")
+
+        trip_id = _instance_field(booking, "trip_id")
+        seats = _lock_trip_seats_for_booking(db, booking_id)
+
+        released_count = 0
+
+        for seat in seats:
+            seat_status = _enum_value(
+                _instance_field(seat, "seat_status", "status")
+            )
+
+            if seat_status == "reserved":
+                _set_seat_status(seat, "available")
+                released_count += 1
+
+        _restore_trip_availability(
+            db,
+            trip_id,
+            released_count,
+        )
+
+        _set_instance_field(
+            booking,
+            _status_value(
+                Booking,
+                "cancelled",
+                ("booking_status", "status"),
+            ),
+            "booking_status",
+            "status",
+        )
+
+        _set_instance_field(
+            booking,
+            _now(),
+            "cancelled_at",
+        )
+
+        if hasattr(booking, "cancellation_reason"):
+            booking.cancellation_reason = (
+                reason.strip()[:500] if reason else None
+            )
+
+        db.commit()
+        db.refresh(booking)
+
+        return booking
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError:
+        db.rollback()
+        raise _database_unavailable() from None
+
+
+# ---------------------------------------------------------------------------
+# Expire unpaid bookings
+# ---------------------------------------------------------------------------
+
+def expire_pending_bookings(
+    db: Session,
+    *,
+    batch_size: int = 100,
+) -> int:
+    """
+    Expire unpaid bookings whose reservation hold has elapsed.
+
+    Designed to be called by a scheduled background job. It is not a
+    substitute for payment-provider verification or payment reconciliation.
+    """
+    if not 1 <= batch_size <= 1000:
+        raise _invalid("Batch size must be between 1 and 1000.")
+
+    now = _now()
+
+    try:
+        statement = (
+            select(Booking)
+            .where(
+                _field(Booking, "booking_status", "status")
+                == _status_value(
+                    Booking,
+                    "pending_payment",
+                    ("booking_status", "status"),
+                ),
+                _field(Booking, "expires_at") <= now,
+            )
+            .order_by(_field(Booking, "expires_at"))
+            .limit(batch_size)
+            .with_for_update(skip_locked=True)
+        )
+
+        expired_bookings = list(db.scalars(statement).all())
+        expired_count = 0
+
+        for booking in expired_bookings:
+            booking_id = _instance_field(booking, "id")
+            trip_id = _instance_field(booking, "trip_id")
+            seats = _lock_trip_seats_for_booking(db, booking_id)
+            released_count = 0
+
+            for seat in seats:
+                if _enum_value(
+                    _instance_field(seat, "seat_status", "status")
+                ) == "reserved":
+                    _set_seat_status(seat, "available")
+                    released_count += 1
+
+            _restore_trip_availability(
+                db,
+                trip_id,
+                released_count,
+            )
+
+            _set_instance_field(
+                booking,
+                _status_value(
+                    Booking,
+                    "expired",
+                    ("booking_status", "status"),
+                ),
+                "booking_status",
+                "status",
+            )
+
+            expired_count += 1
+
+        db.commit()
+        return expired_count
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError:
+        db.rollback()
+        raise _database_unavailable() from None
+`n==========================================================================================`nFILE: C:\src\SmartTrip Ethiopia\backend\app\services\payment_service.py`n==========================================================================================
+"""
+SmartTrip Ethiopia â€” Payment Service
+=====================================
+
+Business logic for electronic bus-ticket payments.
+
+Supported methods:
+    telebirr, cbe_birr, amole, bank_transfer, other
+
+Responsibilities:
+- Initiate payment attempts for bookings owned by the passenger.
+- Enforce payment idempotency where supported by the database.
+- Generate unique merchant references.
+- Validate booking amount and currency on provider confirmation.
+- Process duplicate provider callbacks safely.
+- Confirm bookings only after trusted payment verification.
+- Record payment failures and cancellations.
+- Support payment status queries and refund bookkeeping.
+
+Security rules:
+- Never trust a payment-success claim from the Flutter application.
+- Never accept mobile-money PINs, OTPs, or payment passwords.
+- Verify provider signatures and transaction status in the integration layer.
+- Do not log credentials, authorization headers, or payment secrets.
+- Do not create or alter database tables in this service.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import secrets
+import string
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
+from uuid import UUID
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.integrations.payment_provider import (
+    PaymentInitiation,
+    PaymentProviderError,
+    PaymentVerificationError,
+    ProviderPaymentStatus,
+    get_payment_provider,
+)
+from app.models import Booking, Payment
+from app.schemas import PaymentInitiateRequest
+from app.services.booking_service import confirm_booking
+
+
+logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+SUPPORTED_METHODS = frozenset(
+    {
+        "telebirr",
+        "cbe_birr",
+        "amole",
+        "bank_transfer",
+        "other",
+    }
+)
+
+PAYMENT_STATUSES = frozenset(
+    {
+        "pending",
+        "processing",
+        "successful",
+        "failed",
+        "cancelled",
+        "refunded",
+        "partially_refunded",
+    }
+)
+
+MONEY_PLACES = Decimal("0.01")
+ZERO_MONEY = Decimal("0.00")
+
+
+# ---------------------------------------------------------------------------
+# Common helpers
+# ---------------------------------------------------------------------------
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _money(value: Any) -> Decimal:
+    try:
+        amount = Decimal(str(value))
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid monetary amount.",
+        ) from None
+
+    if not amount.is_finite():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid monetary amount.",
+        )
+
+    return amount.quantize(MONEY_PLACES, rounding=ROUND_HALF_UP)
+
+
+def _enum_value(value: Any) -> str:
+    return str(getattr(value, "value", value)).strip().lower()
+
+
+def _field(model: type, *names: str) -> Any:
+    for name in names:
+        if hasattr(model, name):
+            return getattr(model, name)
+
+    raise RuntimeError(
+        f"{model.__name__} is missing a required field: "
+        f"{', '.join(names)}"
+    )
+
+
+def _optional_field(model: type, *names: str) -> Any | None:
+    for name in names:
+        if hasattr(model, name):
+            return getattr(model, name)
+
+    return None
+
+
+def _read(instance: Any, *names: str) -> Any:
+    for name in names:
+        if hasattr(instance, name):
+            return getattr(instance, name)
+
+    raise RuntimeError(
+        f"{type(instance).__name__} is missing a required attribute: "
+        f"{', '.join(names)}"
+    )
+
+
+def _read_optional(instance: Any, *names: str) -> Any | None:
+    for name in names:
+        if hasattr(instance, name):
+            return getattr(instance, name)
+
+    return None
+
+
+def _write(instance: Any, value: Any, *names: str) -> None:
+    for name in names:
+        if hasattr(instance, name):
+            setattr(instance, name, value)
+            return
+
+    raise RuntimeError(
+        f"{type(instance).__name__} is missing a writable field: "
+        f"{', '.join(names)}"
+    )
+
+
+def _status_member(model: type, value: str, *fields: str) -> Any:
+    """Resolve a value to the Python enum member used by a mapped column."""
+    for field_name in fields:
+        if not hasattr(model, field_name):
+            continue
+
+        column = getattr(model, field_name).property.columns[0]
+        enum_class = getattr(column.type, "enum_class", None)
+
+        if enum_class is None:
+            continue
+
+        for member in enum_class:
+            if _enum_value(member) == value.lower():
+                return member
+
+            if member.name.lower() == value.lower():
+                return member
+
+        raise RuntimeError(
+            f"Unsupported enum value {value!r} for "
+            f"{model.__name__}.{field_name}."
+        )
+
+    return value
+
+
+def _http_error(
+    code: int,
+    message: str,
+) -> HTTPException:
+    return HTTPException(status_code=code, detail=message)
+
+
+def _not_found() -> HTTPException:
+    return _http_error(
+        status.HTTP_404_NOT_FOUND,
+        "Payment was not found.",
+    )
+
+
+def _conflict(message: str) -> HTTPException:
+    return _http_error(status.HTTP_409_CONFLICT, message)
+
+
+def _database_error() -> HTTPException:
+    return _http_error(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "The payment service is temporarily unavailable.",
+    )
+
+
+def _rollback_raise(db: Session, error: HTTPException) -> None:
+    db.rollback()
+    raise error
+
+
+def _generate_merchant_reference() -> str:
+    alphabet = string.ascii_uppercase + string.digits
+    random_part = "".join(
+        secrets.choice(alphabet) for _ in range(16)
+    )
+    return f"STP-{random_part}"
+
+
+def _fingerprint_idempotency_key(key: str) -> str:
+    """
+    Produce a deterministic digest for idempotency comparisons.
+
+    If your database stores the original idempotency key, do not expose it
+    in responses or logs. Prefer a dedicated unique idempotency-key column.
+    """
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def _booking_status(booking: Booking) -> str:
+    return _enum_value(
+        _read(booking, "booking_status", "status")
+    )
+
+
+def _payment_status(payment: Payment) -> str:
+    return _enum_value(
+        _read(payment, "status", "payment_status")
+    )
+
+
+def _set_payment_status(payment: Payment, value: str) -> None:
+    _write(
+        payment,
+        _status_member(Payment, value, "status", "payment_status"),
+        "status",
+        "payment_status",
+    )
+
+
+def _set_booking_status(booking: Booking, value: str) -> None:
+    _write(
+        booking,
+        _status_member(
+            Booking,
+            value,
+            "booking_status",
+            "status",
+        ),
+        "booking_status",
+        "status",
+    )
+
+
+def _payment_method(payload: PaymentInitiateRequest) -> str:
+    method = _enum_value(payload.method)
+
+    if method not in SUPPORTED_METHODS:
+        raise _http_error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "The selected payment method is not supported.",
+        )
+
+    return method
+
+
+# ---------------------------------------------------------------------------
+# Booking ownership and payment validation
+# ---------------------------------------------------------------------------
+
+def _lock_booking(
+    db: Session,
+    booking_id: UUID,
+    user_id: UUID,
+) -> Booking:
+    statement = (
+        select(Booking)
+        .where(
+            _field(Booking, "id") == booking_id,
+            _field(Booking, "user_id") == user_id,
+        )
+        .with_for_update()
+    )
+
+    booking = db.scalar(statement)
+
+    if booking is None:
+        raise _http_error(
+            status.HTTP_404_NOT_FOUND,
+            "Booking was not found.",
+        )
+
+    return booking
+
+
+def _validate_payable_booking(booking: Booking) -> None:
+    booking_status = _booking_status(booking)
+
+    if booking_status != "pending_payment":
+        raise _conflict(
+            "Only bookings awaiting payment can start a new payment."
+        )
+
+    expires_at = _read_optional(booking, "expires_at")
+
+    if expires_at is not None:
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+        if expires_at <= _now():
+            raise _conflict(
+                "This booking has expired. Please create a new booking."
+            )
+
+    amount = _money(_read(booking, "total_amount"))
+
+    if amount <= ZERO_MONEY:
+        raise _conflict(
+            "The booking amount must be greater than zero."
+        )
+
+
+def _validate_provider_amount(
+    expected_amount: Decimal,
+    received_amount: Any,
+) -> None:
+    actual = _money(received_amount)
+
+    if actual != expected_amount:
+        raise _conflict(
+            "The verified payment amount does not match the booking amount."
+        )
+
+
+def _validate_provider_currency(
+    expected_currency: str,
+    received_currency: str,
+) -> None:
+    if expected_currency.strip().upper() != received_currency.strip().upper():
+        raise _conflict(
+            "The verified payment currency does not match the booking currency."
+        )
+
+
+# ---------------------------------------------------------------------------
+# Idempotency
+# ---------------------------------------------------------------------------
+
+def _find_idempotent_payment(
+    db: Session,
+    user_id: UUID,
+    idempotency_key: str,
+) -> Payment | None:
+    """
+    Find a previous payment request with the same idempotency key.
+
+    The existing Payment model must contain an idempotency_key field for
+    this lookup to work. A unique database constraint is also required
+    for reliable protection under concurrent requests.
+    """
+    key_column = _optional_field(Payment, "idempotency_key")
+
+    if key_column is None:
+        raise RuntimeError(
+            "Payment.idempotency_key is not mapped. "
+            "Idempotent payment creation requires a database-supported "
+            "idempotency key."
+        )
+
+    statement = (
+        select(Payment)
+        .where(
+            key_column == idempotency_key,
+            _field(Payment, "user_id") == user_id,
+        )
+        .with_for_update()
+    )
+
+    return db.scalar(statement)
+
+
+# ---------------------------------------------------------------------------
+# Initiate a payment attempt
+# ---------------------------------------------------------------------------
+
+def initiate_payment(
+    db: Session,
+    user_id: UUID,
+    payload: PaymentInitiateRequest,
+) -> Payment:
+    """
+    Create a payment attempt for a booking owned by the authenticated user.
+
+    This function creates a pending payment record. It does not itself call
+    Telebirr, CBE Birr, Amole, or a bank. The router/integration layer must
+    start the provider checkout and safely persist the provider response.
+
+    The idempotency key is required so retrying a network request does not
+    create multiple payment attempts.
+    """
+    idempotency_key = str(payload.idempotency_key).strip()
+
+    if not 8 <= len(idempotency_key) <= 128:
+        raise _http_error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "The idempotency key must contain 8 to 128 characters.",
+        )
+
+    method = _payment_method(payload)
+
+    try:
+        previous = _find_idempotent_payment(
+            db,
+            user_id,
+            idempotency_key,
+        )
+
+        if previous is not None:
+            if (
+                str(_read(previous, "booking_id"))
+                != str(payload.booking_id)
+            ):
+                raise _conflict(
+                    "This idempotency key has already been used for "
+                    "another booking."
+                )
+
+            if _enum_value(_read(previous, "method", "payment_method")) != method:
+                raise _conflict(
+                    "This idempotency key has already been used with "
+                    "another payment method."
+                )
+
+            return previous
+
+        booking = _lock_booking(
+            db,
+            UUID(str(payload.booking_id)),
+            user_id,
+        )
+
+        _validate_payable_booking(booking)
+
+        booking_id = _read(booking, "id")
+        amount = _money(_read(booking, "total_amount"))
+        currency = str(_read(booking, "currency")).upper()
+
+        # Provider names and merchant references are stored separately.
+        # The payment adapter will later attach the real provider transaction.
+        provider_name = method
+        merchant_reference = _generate_merchant_reference()
+
+        payment = Payment(
+            booking_id=booking_id,
+            user_id=user_id,
+            method=_status_member(
+                Payment,
+                method,
+                "method",
+                "payment_method",
+            ),
+            provider_name=provider_name,
+            provider_transaction_id=None,
+            merchant_reference=merchant_reference,
+            idempotency_key=idempotency_key,
+            amount=amount,
+            currency=currency,
+            status=_status_member(
+                Payment,
+                "pending",
+                "status",
+                "payment_status",
+            ),
+            initiated_at=_now(),
+        )
+
+        db.add(payment)
+        db.commit()
+        db.refresh(payment)
+
+        return payment
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except IntegrityError:
+        db.rollback()
+
+        # Another request may have won the unique-key race. Re-query after
+        # rollback and return that payment if it matches this request.
+        try:
+            existing = _find_idempotent_payment(
+                db,
+                user_id,
+                idempotency_key,
+            )
+
+            if (
+                existing is not None
+                and str(_read(existing, "booking_id"))
+                == str(payload.booking_id)
+                and _enum_value(
+                    _read(existing, "method", "payment_method")
+                ) == method
+            ):
+                return existing
+        except SQLAlchemyError:
+            db.rollback()
+
+        raise _conflict(
+            "A conflicting payment request already exists. "
+            "Retry using the same idempotency key."
+        ) from None
+
+    except SQLAlchemyError:
+        db.rollback()
+        raise _database_error() from None
+
+
+# ---------------------------------------------------------------------------
+# Provider-backed checkout initiation & server-side verification
+# ---------------------------------------------------------------------------
+
+async def initiate_gateway_checkout(
+    db: Session,
+    user_id: UUID,
+    payload: PaymentInitiateRequest,
+    *,
+    customer_phone: str | None = None,
+    return_url: str | None = None,
+) -> tuple[Payment, PaymentInitiation]:
+    """
+    Create or retrieve an idempotent Payment record and start checkout
+    with the configured Ethiopian bank/wallet provider adapter.
+    """
+    payment = initiate_payment(db, user_id, payload)
+
+    method = _enum_value(_read(payment, "method", "payment_method"))
+    merchant_reference = str(_read(payment, "merchant_reference"))
+    amount = _money(_read(payment, "amount"))
+    currency = str(_read(payment, "currency")).upper()
+    payment_id = UUID(str(_read(payment, "id")))
+
+    provider = get_payment_provider(method)
+
+    try:
+        initiation = await provider.initiate(
+            merchant_reference=merchant_reference,
+            amount=amount,
+            currency=currency,
+            customer_phone=customer_phone,
+            return_url=return_url,
+        )
+    except PaymentProviderError as exc:
+        logger.warning(
+            "Provider initiation failed for payment_id=%s method=%s",
+            payment_id,
+            method,
+        )
+        raise _http_error(
+            status.HTTP_502_BAD_GATEWAY,
+            str(exc) or "Unable to start payment checkout.",
+        ) from None
+
+    updated = record_provider_initiation(
+        db,
+        payment_id,
+        provider_transaction_id=initiation.provider_transaction_id,
+        provider_status=initiation.status.value,
+    )
+    return updated, initiation
+
+
+async def verify_and_complete_payment(
+    db: Session,
+    *,
+    merchant_reference: str,
+    provider_transaction_id: str | None = None,
+) -> Payment:
+    """
+    Independently verify a payment with the configured provider adapter
+    before marking it successful and confirming the booking.
+    """
+    payment = get_payment_by_reference(db, merchant_reference)
+    method = _enum_value(_read(payment, "method", "payment_method"))
+    ref = str(_read(payment, "merchant_reference"))
+    tx_id = (
+        provider_transaction_id.strip()
+        if provider_transaction_id and provider_transaction_id.strip()
+        else _read_optional(payment, "provider_transaction_id")
+    )
+
+    provider = get_payment_provider(method)
+
+    try:
+        verified = await provider.verify(
+            merchant_reference=ref,
+            provider_transaction_id=tx_id,
+        )
+    except PaymentVerificationError as exc:
+        logger.info(
+            "Payment not yet verified as successful for ref=%s method=%s",
+            ref,
+            method,
+        )
+        raise _conflict(
+            str(exc) or "Payment has not been verified as completed."
+        ) from None
+    except PaymentProviderError as exc:
+        logger.warning(
+            "Provider verification error for ref=%s method=%s",
+            ref,
+            method,
+        )
+        raise _http_error(
+            status.HTTP_502_BAD_GATEWAY,
+            str(exc) or "Unable to verify payment with provider.",
+        ) from None
+
+    if verified.status == ProviderPaymentStatus.SUCCESSFUL:
+        return mark_payment_successful(
+            db,
+            merchant_reference=verified.merchant_reference,
+            provider_transaction_id=verified.provider_transaction_id,
+            verified_amount=verified.amount,
+            verified_currency=verified.currency,
+        )
+
+    if verified.status in {
+        ProviderPaymentStatus.FAILED,
+        ProviderPaymentStatus.CANCELLED,
+        ProviderPaymentStatus.PROCESSING,
+    }:
+        return mark_payment_unsuccessful(
+            db,
+            merchant_reference=verified.merchant_reference,
+            outcome=verified.status.value,
+            provider_transaction_id=verified.provider_transaction_id,
+        )
+
+    raise _conflict(
+        f"Unhandled verified payment status: {verified.status.value}."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Attach a trusted provider initiation response
+# ---------------------------------------------------------------------------
+
+def record_provider_initiation(
+    db: Session,
+    payment_id: UUID,
+    *,
+    provider_transaction_id: str | None,
+    provider_status: str,
+) -> Payment:
+    """
+    Persist the result returned by the server-side provider adapter.
+
+    The caller must only supply values returned by the trusted backend
+    integrationâ€”not values supplied directly by the mobile application.
+    """
+    normalized_status = provider_status.strip().lower()
+
+    if normalized_status not in {"pending", "processing", "failed", "cancelled"}:
+        raise _http_error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Unsupported provider initiation status.",
+        )
+
+    try:
+        payment = db.scalar(
+            select(Payment)
+            .where(_field(Payment, "id") == payment_id)
+            .with_for_update()
+        )
+
+        if payment is None:
+            raise _not_found()
+
+        current = _payment_status(payment)
+
+        if current in {"successful", "refunded", "partially_refunded"}:
+            raise _conflict(
+                "A completed payment cannot be overwritten by an "
+                "initiation response."
+            )
+
+        if provider_transaction_id:
+            transaction_column = _optional_field(
+                Payment,
+                "provider_transaction_id",
+            )
+
+            if transaction_column is not None:
+                _write(
+                    payment,
+                    provider_transaction_id,
+                    "provider_transaction_id",
+                )
+
+        _set_payment_status(payment, normalized_status)
+
+        db.commit()
+        db.refresh(payment)
+
+        return payment
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        raise _conflict(
+            "The provider transaction identifier is already in use."
+        ) from None
+    except SQLAlchemyError:
+        db.rollback()
+        raise _database_error() from None
+
+
+# ---------------------------------------------------------------------------
+# Payment retrieval and status
+# ---------------------------------------------------------------------------
+
+def get_payment(
+    db: Session,
+    payment_id: UUID,
+    user_id: UUID,
+) -> Payment:
+    """Retrieve a payment belonging to the authenticated user."""
+    try:
+        statement = select(Payment).where(
+            _field(Payment, "id") == payment_id,
+            _field(Payment, "user_id") == user_id,
+        )
+
+        payment = db.scalar(statement)
+
+        if payment is None:
+            raise _not_found()
+
+        return payment
+
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        raise _database_error() from None
+
+
+def get_payment_by_reference(
+    db: Session,
+    merchant_reference: str,
+) -> Payment:
+    """
+    Look up a payment by merchant reference.
+
+    Use only from trusted backend integrations. Do not expose this lookup
+    as an unauthenticated public endpoint.
+    """
+    try:
+        statement = select(Payment).where(
+            _field(Payment, "merchant_reference")
+            == merchant_reference.strip()
+        )
+
+        payment = db.scalar(statement)
+
+        if payment is None:
+            raise _not_found()
+
+        return payment
+
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        raise _database_error() from None
+
+
+# ---------------------------------------------------------------------------
+# Process a verified successful payment
+# ---------------------------------------------------------------------------
+
+def mark_payment_successful(
+    db: Session,
+    *,
+    merchant_reference: str,
+    provider_transaction_id: str,
+    verified_amount: Decimal,
+    verified_currency: str,
+) -> Payment:
+    """
+    Record a successful payment after provider verification.
+
+    Call this only after payment_provider.py has verified the provider
+    signature or authenticated server-to-server status response.
+
+    The provider adapter must establish that the transaction really belongs
+    to this merchant reference. Never call this from a Flutter request that
+    merely claims that payment succeeded.
+    """
+    if not provider_transaction_id.strip():
+        raise _http_error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "A provider transaction ID is required.",
+        )
+
+    try:
+        payment = db.scalar(
+            select(Payment)
+            .where(
+                _field(Payment, "merchant_reference")
+                == merchant_reference.strip()
+            )
+            .with_for_update()
+        )
+
+        if payment is None:
+            raise _not_found()
+
+        current_status = _payment_status(payment)
+
+        # Idempotent duplicate success callback.
+        if current_status == "successful":
+            existing_transaction = _read_optional(
+                payment,
+                "provider_transaction_id",
+            )
+
+            if (
+                existing_transaction
+                and existing_transaction != provider_transaction_id
+            ):
+                raise _conflict(
+                    "The payment reference is associated with a different "
+                    "provider transaction."
+                )
+
+            return payment
+
+        if current_status not in {"pending", "processing"}:
+            raise _conflict(
+                "This payment is not eligible for successful completion."
+            )
+
+        expected_amount = _money(_read(payment, "amount"))
+        expected_currency = str(_read(payment, "currency")).upper()
+
+        _validate_provider_amount(expected_amount, verified_amount)
+        _validate_provider_currency(
+            expected_currency,
+            verified_currency,
+        )
+
+        _write(
+            payment,
+            provider_transaction_id.strip(),
+            "provider_transaction_id",
+        )
+
+        _set_payment_status(payment, "successful")
+
+        completed_at_field = _optional_field(Payment, "completed_at")
+
+        if completed_at_field is not None:
+            _write(payment, _now(), "completed_at")
+
+        booking_id = UUID(str(_read(payment, "booking_id")))
+
+        # Persist payment success before invoking booking confirmation.
+        # The payment callback must be retryable if confirmation fails.
+        db.commit()
+        db.refresh(payment)
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        raise _conflict(
+            "The provider transaction identifier is already associated "
+            "with another payment."
+        ) from None
+    except SQLAlchemyError:
+        db.rollback()
+        raise _database_error() from None
+
+    # Separate transaction boundary: if booking confirmation fails, the
+    # successful payment remains recorded and can be reconciled safely.
+    try:
+        confirm_booking(db, booking_id)
+    except HTTPException:
+        # Do not reverse a verified payment automatically. The payment is
+        # successful and needs a reconciliation/retry workflow.
+        raise
+
+    return payment
+
+
+# ---------------------------------------------------------------------------
+# Process verified unsuccessful outcomes
+# ---------------------------------------------------------------------------
+
+def mark_payment_unsuccessful(
+    db: Session,
+    *,
+    merchant_reference: str,
+    outcome: str,
+    provider_transaction_id: str | None = None,
+) -> Payment:
+    """
+    Record a provider-verified failed or cancelled outcome.
+
+    This function must not be called with an unverified mobile-app result.
+    """
+    normalized_outcome = outcome.strip().lower()
+
+    if normalized_outcome not in {"failed", "cancelled", "processing"}:
+        raise _http_error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Unsupported payment outcome.",
+        )
+
+    try:
+        payment = db.scalar(
+            select(Payment)
+            .where(
+                _field(Payment, "merchant_reference")
+                == merchant_reference.strip()
+            )
+            .with_for_update()
+        )
+
+        if payment is None:
+            raise _not_found()
+
+        current = _payment_status(payment)
+
+        if current == "successful":
+            raise _conflict(
+                "A successful payment cannot be changed by a failure callback."
+            )
+
+        if current in {"refunded", "partially_refunded"}:
+            raise _conflict(
+                "A refunded payment cannot be changed by this callback."
+            )
+
+        if provider_transaction_id:
+            _write(
+                payment,
+                provider_transaction_id,
+                "provider_transaction_id",
+            )
+
+        _set_payment_status(payment, normalized_outcome)
+
+        db.commit()
+        db.refresh(payment)
+
+        return payment
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        raise _conflict(
+            "The provider transaction identifier is already in use."
+        ) from None
+    except SQLAlchemyError:
+        db.rollback()
+        raise _database_error() from None
+
+
+# ---------------------------------------------------------------------------
+# Refund bookkeeping
+# ---------------------------------------------------------------------------
+
+def record_verified_refund(
+    db: Session,
+    *,
+    payment_id: UUID,
+    refunded_amount: Decimal,
+) -> Payment:
+    """
+    Record a refund only after the payment provider confirms it.
+
+    This function updates payment status and amount bookkeeping only if
+    the existing Payment model contains a refunded_amount column.
+
+    A production refund workflow should also create an immutable refund
+    record, store the provider refund reference, and enforce idempotency.
+    """
+    refund_amount = _money(refunded_amount)
+
+    if refund_amount <= ZERO_MONEY:
+        raise _http_error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "The refund amount must be greater than zero.",
+        )
+
+    refunded_column = _optional_field(Payment, "refunded_amount")
+
+    if refunded_column is None:
+        raise _http_error(
+            status.HTTP_501_NOT_IMPLEMENTED,
+            "Refund recording requires a persisted refunded_amount field "
+            "or a dedicated refund model.",
+        )
+
+    try:
+        payment = db.scalar(
+            select(Payment)
+            .where(_field(Payment, "id") == payment_id)
+            .with_for_update()
+        )
+
+        if payment is None:
+            raise _not_found()
+
+        current_status = _payment_status(payment)
+
+        if current_status not in {"successful", "partially_refunded"}:
+            raise _conflict(
+                "Only successful or partially refunded payments can "
+                "receive an additional refund."
+            )
+
+        original_amount = _money(_read(payment, "amount"))
+        previous_refunded = _money(
+            _read_optional(payment, "refunded_amount") or ZERO_MONEY
+        )
+
+        new_refunded_total = _money(previous_refunded + refund_amount)
+
+        if new_refunded_total > original_amount:
+            raise _conflict(
+                "The total refund cannot exceed the original payment."
+            )
+
+        _write(payment, new_refunded_total, "refunded_amount")
+
+        new_status = (
+            "refunded"
+            if new_refunded_total == original_amount
+            else "partially_refunded"
+        )
+
+        _set_payment_status(payment, new_status)
+
+        db.commit()
+        db.refresh(payment)
+
+        return payment
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError:
+        db.rollback()
+        raise _database_error() from None

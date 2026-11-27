@@ -2,7 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 /// Android emulator:
-/// http://10.0.2.2:8001/api/v1
+/// https://smarttrip-ethiopia-api.onrender.com/api/v1
 ///
 /// Physical Android device:
 /// http://192.168.137.128:8001/api/v1
@@ -21,7 +21,7 @@ class ApiClient {
         baseUrl ??
         const String.fromEnvironment(
           'API_BASE_URL',
-          defaultValue: 'http://10.0.2.2:8001/api/v1',
+          defaultValue: 'https://smarttrip-ethiopia-api.onrender.com/api/v1',
         );
 
     _dio = Dio(

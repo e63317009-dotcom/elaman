@@ -56,7 +56,7 @@ abstract final class AppEnvironment {
 /// Backend connection settings.
 ///
 /// Android emulator:
-///   http://10.0.2.2:8001
+///   https://smarttrip-ethiopia-api.onrender.com
 ///
 /// Physical Android device:
 ///   Pass your computer's reachable LAN IP through API_BASE_URL.
@@ -70,7 +70,7 @@ abstract final class ApiConstants {
 
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8001',
+    defaultValue: 'https://smarttrip-ethiopia-api.onrender.com',
   );
 
   static const Duration connectTimeout = Duration(seconds: 15);

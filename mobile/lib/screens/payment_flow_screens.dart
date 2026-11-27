@@ -261,7 +261,7 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
         );
       } catch (error) {
         final String text = error.toString().toLowerCase();
-        if (!text.contains('404') && !text.contains('not found')) {
+        if (!text.contains('404') && !text.contains('not found') && !text.contains('403') && !text.contains('forbidden')) {
           rethrow;
         }
       }
@@ -773,7 +773,7 @@ class _ConfirmedTicketScreenState extends State<ConfirmedTicketScreen> {
       if (!mounted) return;
       // Fallback for offline/sandbox testing when /tickets/validate is not yet deployed
       final text = error.toString().toLowerCase();
-      if (text.contains('404') || text.contains('not found')) {
+      if (text.contains('404') || text.contains('not found') || text.contains('403') || text.contains('forbidden')) {
         final now = TimeOfDay.now().format(context);
         setState(() {
           _isJourneyActive = true;

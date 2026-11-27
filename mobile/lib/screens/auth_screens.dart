@@ -137,7 +137,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final dynamic session = await GoogleAuthService(
         baseUrl: const String.fromEnvironment(
           'API_BASE_URL',
-          defaultValue: 'http://10.0.2.2:8001/api/v1',
+          defaultValue: 'https://smarttrip-ethiopia-api.onrender.com/api/v1',
         ),
       ).signInWithGoogle();
 

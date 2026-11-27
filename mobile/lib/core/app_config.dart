@@ -7,7 +7,7 @@
 /// flutter run --dart-define=APP_ENV=development
 ///
 /// Override the backend URL:
-/// flutter run --dart-define=APP_ENV=development --dart-define=API_BASE_URL=http://192.168.137.1:8001/api/v1
+/// flutter run --dart-define=APP_ENV=development --dart-define=API_BASE_URL=https://smarttrip-ethiopia-api.onrender.com/api/v1
 ///
 /// Production:
 /// flutter build apk --release --dart-define=APP_ENV=production --dart-define=API_BASE_URL=https://api.example.com/api/v1
@@ -75,7 +75,8 @@ class AppConfig {
   /// using --dart-define=API_BASE_URL=...
   ///
   /// Production must use HTTPS.
-  static const String _defaultApiBaseUrl = 'http://192.168.137.1:8001/api/v1';
+  static const String _defaultApiBaseUrl =
+      'https://smarttrip-ethiopia-api.onrender.com/api/v1';
 
   static const String apiBaseUrlRaw = String.fromEnvironment(
     'API_BASE_URL',

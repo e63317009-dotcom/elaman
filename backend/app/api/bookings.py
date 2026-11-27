@@ -290,13 +290,26 @@ def _validate_trip_for_booking(trip: Trip) -> None:
     trip_status = _enum_text(trip.status)
 
     if trip_status not in {SCHEDULED, BOARDING}:
+        logger.warning(
+            "Booking rejected: reason=invalid_trip_status trip_id=%s status=%s",
+            trip.id,
+            trip_status,
+        )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This trip is not accepting bookings.",
         )
 
     if trip.departure_at is not None:
-        if _as_utc(trip.departure_at) <= datetime.now(timezone.utc):
+        departure_utc = _as_utc(trip.departure_at)
+        now_utc = datetime.now(timezone.utc)
+        if departure_utc <= now_utc:
+            logger.warning(
+                "Booking rejected: reason=departure_passed trip_id=%s departure_at=%s now_utc=%s",
+                trip.id,
+                departure_utc.isoformat(),
+                now_utc.isoformat(),
+            )
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="The trip departure time has passed.",

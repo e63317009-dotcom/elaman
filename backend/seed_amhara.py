@@ -50,6 +50,8 @@ db.flush()
 
 stops = {s.city: s for s in db.scalars(select(Stop)).all() if s.city}
 base_dt = now + timedelta(days=1, hours=6)
+refreshed = 0
+created = 0
 
 for idx, (o, d, km, mins, fare) in enumerate(specs):
     if o not in stops or d not in stops or not company or not vehicle:
@@ -59,8 +61,19 @@ for idx, (o, d, km, mins, fare) in enumerate(specs):
         db.add(Route(id=rid, company_id=company.id, route_name=f"{o} - {d}", origin_stop_id=stops[o].id, destination_stop_id=stops[d].id, distance_km=km, estimated_duration_minutes=mins, is_active=True, created_at=now, updated_at=now))
     db.flush()
     tid = uuid5(NAMESPACE_DNS, f"smarttrip.trip.{o.lower()}.{d.lower()}")
-    if not db.get(Trip, tid):
-        db.add(Trip(id=tid, route_id=rid, vehicle_id=vehicle.id, departure_stop_id=stops[o].id, arrival_stop_id=stops[d].id, departure_at=base_dt + timedelta(hours=idx), scheduled_arrival_at=base_dt + timedelta(hours=idx, minutes=mins), fare=fare, currency="ETB", status=st, available_seats=vehicle.seat_capacity or 45, notes=f"Amhara intercity route {o} to {d}", created_at=now, updated_at=now))
+    dep_at = base_dt + timedelta(hours=idx)
+    arr_at = dep_at + timedelta(minutes=mins)
+    trip_obj = db.get(Trip, tid)
+    if not trip_obj:
+        db.add(Trip(id=tid, route_id=rid, vehicle_id=vehicle.id, departure_stop_id=stops[o].id, arrival_stop_id=stops[d].id, departure_at=dep_at, scheduled_arrival_at=arr_at, fare=fare, currency="ETB", status="scheduled", available_seats=vehicle.seat_capacity or 45, notes=f"Amhara intercity route {o} to {d}", created_at=now, updated_at=now))
+        created += 1
+    else:
+        cur_status = getattr(trip_obj.status, "value", trip_obj.status)
+        if cur_status in {"scheduled", "boarding"}:
+            trip_obj.departure_at = dep_at
+            trip_obj.scheduled_arrival_at = arr_at
+            trip_obj.updated_at = now
+            refreshed += 1
 
 db.commit()
-print("STOPS:", db.query(Stop).count(), "ROUTES:", db.query(Route).count(), "TRIPS:", db.query(Trip).count())
+print(f"STOPS: {db.query(Stop).count()} ROUTES: {db.query(Route).count()} TRIPS: {db.query(Trip).count()} CREATED: {created} REFRESHED: {refreshed}")

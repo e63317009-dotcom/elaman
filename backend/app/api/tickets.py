@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from math import ceil
 from typing import Any
+from uuid import UUID
 
 from fastapi import (
     APIRouter,
@@ -80,9 +81,9 @@ class TicketResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
-    booking_id: int
-    booking_seat_id: int | None = None
+    id: UUID
+    booking_id: UUID
+    booking_seat_id: UUID | None = None
     ticket_number: str
     status: str
     issued_at: datetime | None = None
@@ -140,7 +141,7 @@ class TicketValidationResponse(BaseModel):
 
     valid: bool
     message: str
-    ticket_id: int | None = None
+    ticket_id: UUID | None = None
     ticket_number: str | None = None
     ticket_status: str | None = None
     journey_status: str | None = None
@@ -237,7 +238,7 @@ def _ticket_response(ticket: Ticket) -> TicketResponse:
 
 def _get_ticket_or_404(
     db: Session,
-    ticket_id: int,
+    ticket_id: UUID,
 ) -> Ticket:
     """Retrieve a ticket or return a not-found response."""
 
@@ -254,7 +255,7 @@ def _get_ticket_or_404(
 
 def _get_booking_or_404(
     db: Session,
-    booking_id: int,
+    booking_id: UUID,
 ) -> Booking:
     """Retrieve a ticket's booking without exposing internal details."""
 
@@ -653,7 +654,7 @@ def validate_ticket(
     summary="Get a ticket by ID",
 )
 def get_my_ticket(
-    ticket_id: int = Path(..., ge=1),
+    ticket_id: UUID = Path(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> TicketResponse:

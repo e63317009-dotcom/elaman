@@ -41,6 +41,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../screens/audit_logs_screen.dart';
 import '../services/auth_service.dart';
 import '../services/booking_service.dart';
+import '../screens/tickets_screen.dart';
 import 'api_client.dart';
 
 /// Application-wide service container.
@@ -96,153 +97,94 @@ class AppServices {
 
   bool _isInitializing = false;
 
-  /// Indicates whether initialization has completed.
   bool get isInitialized => _isInitialized;
 
-  /// Indicates whether initialization is in progress.
   bool get isInitializing => _isInitializing;
 
-  /// Initializes shared application dependencies and restores
-  /// the user's authentication session.
-  ///
-  /// Multiple calls share one initialization operation.
   Future<void> initialize() {
-    if (_isInitialized) {
-      return Future<void>.value();
-    }
-
+    if (_isInitialized) return Future<void>.value();
     return _initializationFuture ??= _initializeInternal();
   }
 
   Future<void> _initializeInternal() async {
     _isInitializing = true;
-
     try {
-      // Restore the previously saved authentication session.
-      //
-      // The AuthService is responsible for validating and
-      // restoring its stored credentials.
       await authService.restoreSession();
-
       _isInitialized = true;
     } catch (error, stackTrace) {
-      // Session restoration failure should not prevent the
-      // user from opening the application.
-      //
-      // The login flow can authenticate the user again.
-      debugPrint('SmartTrip: Session restoration failed.');
-
-      debugPrint('SmartTrip initialization details: $error');
-
+      debugPrint("SmartTrip: Session restoration failed.");
+      debugPrint("SmartTrip initialization details: $error");
       debugPrintStack(stackTrace: stackTrace);
-
       _isInitialized = true;
     } finally {
       _isInitializing = false;
     }
   }
 
-  /// Fetches and parses audit log entries from the backend API.
   Future<List<AuditLogEntry>> _loadAuditLogsFromApi() async {
-    final dynamic client = apiClient;
-    final Object? rawResponse = await _requestAuditLogs(client);
-    final Object? decoded = _decodeIfJsonString(rawResponse);
+    final dynamic raw = await _requestAuditLogs(apiClient);
+    final Object? decoded = _decodeIfJsonString(raw);
     final List<dynamic> rows = _extractAuditRows(decoded);
-
     final List<AuditLogEntry> parsed = <AuditLogEntry>[];
     for (final dynamic item in rows) {
       if (item is AuditLogEntry) {
         parsed.add(item);
       } else if (item is Map) {
-        parsed.add(
-          AuditLogEntry.fromJson(
-            item.map<String, dynamic>(
-              (dynamic key, dynamic value) =>
-                  MapEntry<String, dynamic>(key.toString(), value),
-            ),
-          ),
-        );
+        parsed.add(AuditLogEntry.fromJson(item.map<String, dynamic>((dynamic k, dynamic v) => MapEntry<String, dynamic>(k.toString(), v))));
       }
     }
-
     return List<AuditLogEntry>.unmodifiable(parsed);
   }
 
   Future<Object?> _requestAuditLogs(dynamic client) async {
-    try {
-      return await client.get(
-        '/api/audit-logs',
-        queryParameters: <String, dynamic>{'limit': 200},
-      );
-    } catch (_) {}
-
-    try {
-      return await client.get('/api/audit-logs?limit=200');
-    } catch (_) {}
-
-    try {
-      return await client.get('/api/audit-logs');
-    } catch (_) {}
-
-    try {
-      return await client.getJson('/api/audit-logs');
-    } catch (_) {}
-
-    return client.get('api/audit-logs');
+    try { return await client.get("/api/audit-logs", queryParameters: const <String, dynamic>{"limit": 200}); } catch (_) {}
+    try { return await client.get("/api/audit-logs?limit=200"); } catch (_) {}
+    return client.get("/api/audit-logs");
   }
 
   Object? _decodeIfJsonString(Object? value) {
     if (value is! String) return value;
     final String trimmed = value.trim();
     if (trimmed.isEmpty) return const <dynamic>[];
-    try {
-      return jsonDecode(trimmed);
-    } catch (_) {
-      return value;
-    }
+    try { return jsonDecode(trimmed); } catch (_) { return value; }
   }
 
   List<dynamic> _extractAuditRows(Object? payload) {
-    if (payload is List<dynamic>) {
-      return payload;
-    }
+    if (payload is List<dynamic>) return payload;
     if (payload is Map) {
-      final Object? candidate =
-          payload['items'] ??
-          payload['data'] ??
-          payload['logs'] ??
-          payload['audit_logs'] ??
-          payload['results'];
-      if (candidate is List<dynamic>) {
-        return candidate;
-      }
-      if (candidate is Map) {
-        final Object? nested =
-            candidate['items'] ??
-            candidate['data'] ??
-            candidate['logs'] ??
-            candidate['results'];
-        if (nested is List<dynamic>) {
-          return nested;
-        }
-      }
+      final Object? cand = payload["items"] ?? payload["data"] ?? payload["logs"] ?? payload["audit_logs"] ?? payload["results"];
+      if (cand is List<dynamic>) return cand;
     }
     return const <dynamic>[];
   }
 
-  /// Logs out the current user.
-  ///
-  /// Authentication credentials are cleared through AuthService.
-  /// Other application services remain available.
-  Future<void> logout() async {
-    await authService.logout();
+  Future<List<SmartTripTicket>> loadTicketsFromApi() async {
+    final dynamic raw = await apiClient.get<dynamic>("/bookings", queryParameters: const <String, dynamic>{"page": 1, "page_size": 50});
+    final Object? decoded = raw is String ? jsonDecode(raw) : raw;
+    final List<dynamic> rows;
+    if (decoded is List<dynamic>) {
+      rows = decoded;
+    } else if (decoded is Map) {
+      final Object? cand = decoded["items"] ?? decoded["data"] ?? decoded["tickets"];
+      rows = cand is List ? cand : const <dynamic>[];
+    } else {
+      rows = const <dynamic>[];
+    }
+    final List<SmartTripTicket> out = <SmartTripTicket>[];
+    for (final dynamic item in rows) {
+      if (item is Map<String, dynamic>) {
+        out.add(SmartTripTicket.fromJson(item));
+      } else if (item is Map) {
+        out.add(SmartTripTicket.fromJson(item.map<String, dynamic>((dynamic k, dynamic v) => MapEntry<String, dynamic>(k.toString(), v))));
+      }
+    }
+    return List<SmartTripTicket>.unmodifiable(out);
   }
 
-  /// Clears the shared API authentication token.
-  ///
-  /// Use this only when the authentication service has already
-  /// invalidated the local session.
+  Future<void> logout() async { await authService.logout(); }
+
   void clearApiAuthentication() {
     apiClient.clearAccessToken();
   }
+
 }

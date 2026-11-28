@@ -580,25 +580,34 @@ Future<void> main() async {
               );
             }
           },
-          onStartTrip: (SmartTripTicket ticket) async {
+                    onStartTrip: (SmartTripTicket ticket) async {
+            final String resolvedBookingId = (ticket.bookingId != null && ticket.bookingId!.isNotEmpty) ? ticket.bookingId! : args.bookingId;
             try {
               await services.apiClient.post<dynamic>(
                 '/tickets/validate',
                 data: <String, dynamic>{
-                  'ticket_id': ticket.id,
-                  'ticket_number': ticket.ticketNumber,
-                  'booking_id': args.bookingId,
-                  'booking_reference': ticket.bookingReference,
+                  if (ticket.id.isNotEmpty) 'ticket_id': ticket.id,
+                  if (ticket.ticketNumber.isNotEmpty) 'ticket_number': ticket.ticketNumber,
+                  if (resolvedBookingId.isNotEmpty) 'booking_id': resolvedBookingId,
+                  if (ticket.bookingSeatId != null && ticket.bookingSeatId!.isNotEmpty) 'booking_seat_id': ticket.bookingSeatId,
+                  if (ticket.bookingReference.isNotEmpty) 'booking_reference': ticket.bookingReference,
                 },
               );
+              return ticket.copyWith(status: 'used');
             } catch (error) {
-              final String text = error.toString().toLowerCase();
-              if (!text.contains('404') && !text.contains('not found')) {
-                rethrow;
+              final String raw = error.toString();
+              final String low = raw.toLowerCase();
+              if (low.contains('409') || low.contains('already used') || low.contains('used')) {
+                throw Exception('409: This ticket has already been used.');
               }
+              if (low.contains('403') || low.contains('not authorized') || low.contains('forbidden')) {
+                throw Exception('403: You are not authorized to validate this ticket.');
+              }
+              if (low.contains('404') || low.contains('not found')) {
+                 throw Exception('404: Ticket not found.');
+              }
+              throw Exception('Validation failed: $raw');
             }
-
-            return ticket.copyWith(status: 'used');
           },
         );
       },

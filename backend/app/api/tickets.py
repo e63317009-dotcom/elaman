@@ -42,7 +42,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -106,7 +106,7 @@ class TicketListResponse(BaseModel):
 
 class TicketValidationRequest(BaseModel):
     """
-    Ticket number or scanned QR payload submitted for boarding validation.
+    Ticket identifier or scanned QR payload submitted for boarding validation.
 
     Supports:
     - ticket_id / ticket_number directly
@@ -128,16 +128,17 @@ class TicketValidationRequest(BaseModel):
     def _ensure_identifier(self) -> "TicketValidationRequest":
         if not any(
             [
-                (self.ticket_id or "").strip(),
-                (self.ticket_number or "").strip(),
-                (self.qr_payload or "").strip(),
+                bool((self.ticket_id or "").strip()),
+                bool((self.ticket_number or "").strip()),
+                bool((self.qr_payload or "").strip()),
                 self.booking_id is not None and str(self.booking_id).strip() != "",
-                (self.booking_reference or "").strip(),
-                (self.booking_seat_id or "").strip(),
+                bool((self.booking_reference or "").strip()),
+                bool((self.booking_seat_id or "").strip()),
+                bool((self.tx_ref or "").strip()),
             ]
         ):
             raise ValueError(
-                "Provide ticket_id, ticket_number, qr_payload, booking_id, booking_reference, or booking_seat_id."
+                "Provide ticket_id, ticket_number, qr_payload, booking_id, booking_reference, booking_seat_id, or tx_ref."
             )
         return self
 
@@ -190,42 +191,44 @@ def _current_user_role(user: User) -> str:
     return _value_as_string(getattr(user, "role", None))
 
 
-def _require_staff(user: User) -> None:
-    """Restrict ticket validation to approved transport staff."""
-
-    if _current_user_role(user) not in STAFF_ROLES:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not authorized to validate tickets.",
-        )
-
-
 def _parse_qr_payload(qr_payload: str | None) -> dict[str, str]:
+    """Parse JSON or pipe-delimited SMARTTRIP QR payloads into uppercase keys."""
+
     parsed: dict[str, str] = {}
     if not qr_payload:
         return parsed
+
     raw = qr_payload.strip()
+    if not raw:
+        return parsed
+
     if raw.startswith("{"):
         try:
             obj = json.loads(raw)
             if isinstance(obj, dict):
-                for k, v in obj.items():
-                    if v is not None and str(v).strip():
-                        parsed[str(k).strip().upper()] = str(v).strip()
+                for key, val in obj.items():
+                    if val is not None and str(val).strip():
+                        parsed[str(key).strip().upper()] = str(val).strip()
                 if "TICKET_NUMBER" in parsed and "REF" not in parsed:
                     parsed["REF"] = parsed["TICKET_NUMBER"]
                 if "BOOKING_ID" in parsed and "BOOKING" not in parsed:
                     parsed["BOOKING"] = parsed["BOOKING_ID"]
                 return parsed
-        except Exception:
+        except (ValueError, TypeError):
             return parsed
+
     parts = [part.strip() for part in raw.split("|") if part.strip()]
     if not parts or parts[0].upper() != "SMARTTRIP":
         return parsed
+
     for part in parts[1:]:
         if ":" in part:
             key, val = part.split(":", 1)
-            parsed[key.strip().upper()] = val.strip()
+            clean_key = key.strip().upper()
+            clean_val = val.strip()
+            if clean_key and clean_val:
+                parsed[clean_key] = clean_val
+
     return parsed
 
 
@@ -297,7 +300,6 @@ def _require_ticket_owner(
     booking = _get_booking_or_404(db, ticket.booking_id)
 
     if booking.user_id != _current_user_id(user):
-        # Avoid disclosing another passenger's ticket.
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Ticket not found.",
@@ -380,19 +382,43 @@ def _check_ticket_is_boardable(ticket: Ticket) -> None:
         )
 
 
+def _find_booking_id_by_reference(
+    db: Session,
+    booking_ref: str,
+) -> Any | None:
+    """Resolve booking ID from common reference column names."""
+
+    clean_ref = booking_ref.strip().lower()
+    if not clean_ref:
+        return None
+
+    ref_columns = [
+        getattr(Booking, col_name)
+        for col_name in ("booking_reference", "reference", "code")
+        if hasattr(Booking, col_name)
+    ]
+    if not ref_columns:
+        return None
+
+    predicates = [func.lower(col) == clean_ref for col in ref_columns]
+    stmt = (
+        select(Booking.id)
+        .where(or_(*predicates))
+        .limit(1)
+    )
+    return db.scalars(stmt).first()
+
+
 def _resolve_ticket_for_validation(
     db: Session,
     payload: TicketValidationRequest,
 ) -> Ticket | None:
-    """Locate and lock a ticket by ticket_id, ticket_number, QR reference, or booking."""
+    """Locate and lock a ticket by ticket_id, ticket_number, QR payload, or booking."""
+
     qr_fields = _parse_qr_payload(payload.qr_payload)
-    candidate_number = (
-        (payload.ticket_number or "").strip()
-        or qr_fields.get("REF", "").strip()
-        or qr_fields.get("TICKET_NUMBER", "").strip()
-    )
+
     raw_ticket_id = (
-        str(getattr(payload, "ticket_id", "") or "").strip()
+        (payload.ticket_id or "").strip()
         or qr_fields.get("TICKET_ID", "").strip()
     )
     if raw_ticket_id:
@@ -410,6 +436,11 @@ def _resolve_ticket_for_validation(
         except ValueError:
             pass
 
+    candidate_number = (
+        (payload.ticket_number or "").strip()
+        or qr_fields.get("REF", "").strip()
+        or qr_fields.get("TICKET_NUMBER", "").strip()
+    )
     if candidate_number:
         stmt = (
             select(Ticket)
@@ -426,17 +457,20 @@ def _resolve_ticket_for_validation(
         if payload.booking_id is not None and str(payload.booking_id).strip() != ""
         else qr_fields.get("BOOKING", "").strip()
     )
+
     booking_ref = (
         (payload.booking_reference or "").strip()
         or qr_fields.get("BOOKING_REFERENCE", "").strip()
-    )
-    if not raw_booking_id and booking_ref and hasattr(Booking, "booking_reference"):
-        b_stmt = (
-            select(Booking.id)
-            .where(func.lower(Booking.booking_reference) == booking_ref.lower())
-            .limit(1)
+        or (
+            candidate_number
+            if candidate_number.upper().startswith("ST-")
+            and not candidate_number.upper().startswith("ST-PAY-")
+            else ""
         )
-        found_booking_id = db.scalars(b_stmt).first()
+    )
+
+    if not raw_booking_id and booking_ref:
+        found_booking_id = _find_booking_id_by_reference(db, booking_ref)
         if found_booking_id is not None:
             raw_booking_id = str(found_booking_id)
 
@@ -455,10 +489,11 @@ def _resolve_ticket_for_validation(
     if raw_booking_id:
         try:
             parsed_uuid = uuid.UUID(raw_booking_id)
+            order_col = getattr(Ticket, "created_at", Ticket.id)
             stmt = (
                 select(Ticket)
                 .where(Ticket.booking_id == parsed_uuid)
-                .order_by(Ticket.created_at.desc())
+                .order_by(order_col.desc())
                 .with_for_update()
                 .limit(1)
             )
@@ -469,7 +504,7 @@ def _resolve_ticket_for_validation(
             pass
 
     raw_seat_id = (
-        str(getattr(payload, "booking_seat_id", "") or "").strip()
+        (payload.booking_seat_id or "").strip()
         or qr_fields.get("BOOKING_SEAT_ID", "").strip()
     )
     if raw_seat_id and hasattr(Ticket, "booking_seat_id"):
@@ -485,6 +520,43 @@ def _resolve_ticket_for_validation(
             if ticket is not None:
                 return ticket
         except ValueError:
+            pass
+
+    raw_tx_ref = (
+        (getattr(payload, "tx_ref", None) or "").strip()
+        or qr_fields.get("TX", "").strip()
+        or qr_fields.get("TX_REF", "").strip()
+    )
+    if raw_tx_ref:
+        try:
+            from app.models import Payment
+
+            pay_ref_cols = [
+                getattr(Payment, col_name)
+                for col_name in ("tx_ref", "reference", "transaction_ref", "payment_reference")
+                if hasattr(Payment, col_name)
+            ]
+            pay_booking_col = getattr(Payment, "booking_id", None)
+            if pay_ref_cols and pay_booking_col is not None:
+                p_stmt = (
+                    select(pay_booking_col)
+                    .where(or_(*(func.lower(col) == raw_tx_ref.lower() for col in pay_ref_cols)))
+                    .limit(1)
+                )
+                pay_booking_id = db.scalars(p_stmt).first()
+                if pay_booking_id is not None:
+                    order_col = getattr(Ticket, "created_at", Ticket.id)
+                    t_by_pay = (
+                        select(Ticket)
+                        .where(Ticket.booking_id == pay_booking_id)
+                        .order_by(order_col.desc())
+                        .with_for_update()
+                        .limit(1)
+                    )
+                    ticket = db.scalars(t_by_pay).first()
+                    if ticket is not None:
+                        return ticket
+        except Exception:
             pass
 
     logger.warning(
@@ -615,7 +687,7 @@ def get_my_ticket_by_number(
             select(Ticket)
             .join(Booking, Ticket.booking_id == Booking.id)
             .where(
-                Ticket.ticket_number == ticket_number,
+                func.lower(Ticket.ticket_number) == ticket_number.strip().lower(),
                 Booking.user_id == _current_user_id(current_user),
             )
             .limit(1)
@@ -660,7 +732,7 @@ def validate_ticket(
     """
     Validate a ticket or QR payload for boarding.
 
-    Only admin, operator, and driver roles are authorized.
+    Authorized staff roles or the owning passenger can validate a ticket.
     A ticket must be valid, unexpired, and linked to a confirmed booking.
     """
 
@@ -675,7 +747,10 @@ def validate_ticket(
 
         booking = _get_booking_or_404(db, ticket.booking_id)
 
-        if _current_user_role(current_user) not in STAFF_ROLES and booking.user_id != _current_user_id(current_user):
+        if (
+            _current_user_role(current_user) not in STAFF_ROLES
+            and booking.user_id != _current_user_id(current_user)
+        ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You are not authorized to validate this ticket.",
@@ -704,7 +779,7 @@ def validate_ticket(
         db.refresh(ticket)
 
         logger.info(
-            "Ticket validated successfully: ticket_id=%s staff_id=%s",
+            "Ticket validated successfully: ticket_id=%s actor_id=%s",
             ticket.id,
             _current_user_id(current_user),
         )

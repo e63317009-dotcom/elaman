@@ -196,24 +196,32 @@ def _require_staff(user: User) -> None:
 
 
 def _parse_qr_payload(qr_payload: str | None) -> dict[str, str]:
-    """
-    Parse SmartTrip QR payload:
-    'SMARTTRIP|REF:<ref>|BOOKING:<id>|TX:<tx>'
-    """
-
     parsed: dict[str, str] = {}
     if not qr_payload:
         return parsed
-
-    parts = [part.strip() for part in qr_payload.strip().split("|") if part.strip()]
+    raw = qr_payload.strip()
+    if raw.startswith("{"):
+        import json
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    if v is not None and str(v).strip():
+                        parsed[str(k).strip().upper()] = str(v).strip()
+                if "TICKET_NUMBER" in parsed and "REF" not in parsed:
+                    parsed["REF"] = parsed["TICKET_NUMBER"]
+                if "BOOKING_ID" in parsed and "BOOKING" not in parsed:
+                    parsed["BOOKING"] = parsed["BOOKING_ID"]
+                return parsed
+        except Exception:
+            return parsed
+    parts = [part.strip() for part in raw.split(chr^(124^)) if part.strip()]
     if not parts or parts[0].upper() != "SMARTTRIP":
         return parsed
-
     for part in parts[1:]:
         if ":" in part:
             key, val = part.split(":", 1)
             parsed[key.strip().upper()] = val.strip()
-
     return parsed
 
 

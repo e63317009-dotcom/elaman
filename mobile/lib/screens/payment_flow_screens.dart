@@ -254,6 +254,7 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
         await widget.apiClient!.post<dynamic>(
           '/tickets/validate',
           data: <String, dynamic>{
+            'ticket_number': ticket.ticketNumber,
             'qr_payload': qrPayload,
             'booking_id': widget.bookingId,
             'booking_reference': ticket.bookingReference,

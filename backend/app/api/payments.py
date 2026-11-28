@@ -39,6 +39,7 @@ from app.database import get_db
 from app.dependencies import get_current_user
 from app.integrations.payment_provider import verify_hmac_signature
 from app.models import Booking, Payment
+from app.services.ticket_service import issue_ticket
 
 logger = logging.getLogger(__name__)
 
@@ -468,7 +469,7 @@ def _mark_payment_and_booking_paid(
     if current_status_str == "successful":
         return
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     _set_column_value(payment, pay_cols, status_col, "successful")
     _set_column_value(
         payment,
@@ -512,6 +513,9 @@ def _mark_payment_and_booking_paid(
                                 break
                     setattr(booking, book_status_col, target_val)
                 _set_column_value(booking, book_cols, _find_column(book_cols, ("updated_at",)), now)
+                db.flush()
+                booking_pk = _primary_key_for_model(Booking)
+                issue_ticket(db, getattr(booking, booking_pk), commit=False)
 
 
 def _create_provider_checkout(

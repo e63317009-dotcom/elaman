@@ -44,8 +44,8 @@ QR_TOKEN_BYTES = 32
 # ---------------------------------------------------------------------------
 
 def _now() -> datetime:
-    """Return the current UTC time as a timezone-aware datetime."""
-    return datetime.now(timezone.utc)
+    """Return current UTC time as timezone-naive datetime for DateTime columns."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _read(obj: Any, *names: str) -> Any:
@@ -277,8 +277,16 @@ def issue_ticket(
 
         # Model field names can differ between schema versions. Only assign
         # fields that actually exist on the mapped Ticket model.
+        booking_seat = db.scalar(select(BookingSeat).where(BookingSeat.booking_id == booking.id).order_by(BookingSeat.created_at.asc(), BookingSeat.id.asc()))
+        if booking_seat is None:
+            raise _conflict("The booking has no assigned seat.")
+        raw_expires = _read(trip, "arrival_time", "scheduled_arrival")
+        if isinstance(raw_expires, datetime) and raw_expires.tzinfo is not None:
+            raw_expires = raw_expires.replace(tzinfo=None)
         ticket_fields = {
+            "id": uuid.uuid4(),
             "booking_id": booking.id,
+            "booking_seat_id": booking_seat.id,
             "ticket_number": ticket_number,
             "ticket_code": ticket_number,
             "status": "valid",
@@ -289,7 +297,7 @@ def issue_ticket(
             "qr_token_hash": _token_digest(qr_token),
             "verification_token_hash": _token_digest(qr_token),
             "trip_id": trip.id,
-            "expires_at": _read(trip, "arrival_time", "scheduled_arrival"),
+            "expires_at": raw_expires,
         }
 
         allowed_fields = {

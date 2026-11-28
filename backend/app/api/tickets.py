@@ -383,6 +383,16 @@ def _resolve_ticket_for_validation(
     """Locate and lock a ticket by ticket_number, QR reference, or booking."""
     qr_fields = _parse_qr_payload(payload.qr_payload)
     candidate_number = ((payload.ticket_number or "").strip() or qr_fields.get("REF", "").strip() or qr_fields.get("TICKET_NUMBER", "").strip())
+    raw_ticket_id = str(getattr(payload, "ticket_id", "") or "" ).strip()
+    if raw_ticket_id:
+        try:
+            parsed_tid = uuid.UUID(raw_ticket_id)
+            t_stmt = select(Ticket).where(Ticket.id == parsed_tid).with_for_update().limit(1)
+            ticket = db.scalars(t_stmt).first()
+            if ticket is not None:
+                return ticket
+        except ValueError:
+            pass
     if candidate_number:
         stmt = select(Ticket).where(func.lower(Ticket.ticket_number) == candidate_number.lower()).with_for_update().limit(1)
         ticket = db.scalars(stmt).first()

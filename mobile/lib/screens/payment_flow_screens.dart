@@ -717,8 +717,14 @@ class _ConfirmedTicketScreenState extends State<ConfirmedTicketScreen> {
   String? _journeyStartedAt;
   String? _validationMessage;
 
-  String get _qrPayload =>
-      'SMARTTRIP|REF:${widget.bookingReference}|BOOKING:${widget.bookingId}|TX:${widget.txRef}';
+  String? _resolvedTicketNumber;
+
+  String get _qrPayload {
+    final refValue = (_resolvedTicketNumber != null && _resolvedTicketNumber!.trim().isNotEmpty)
+        ? _resolvedTicketNumber!.trim()
+        : widget.bookingReference;
+    return 'SMARTTRIP|REF:$refValue|BOOKING:${widget.bookingId}|TX:${widget.txRef}';
+  }
 
   Future<void> _copyReference() async {
     await Clipboard.setData(ClipboardData(text: widget.bookingReference));
@@ -740,14 +746,51 @@ class _ConfirmedTicketScreenState extends State<ConfirmedTicketScreen> {
     try {
       dynamic response;
       if (widget.apiClient != null) {
+        String? ticketNumber = _resolvedTicketNumber;
+        if (ticketNumber == null || ticketNumber.trim().isEmpty) {
+          try {
+            final ticketsRes = await widget.apiClient!.get<dynamic>(
+              '/tickets',
+              queryParameters: <String, dynamic>{'page': 1, 'page_size': 20},
+            );
+            List<dynamic> rawItems = const [];
+            if (ticketsRes is Map && ticketsRes['items'] is List) {
+              rawItems = ticketsRes['items'] as List<dynamic>;
+            } else if (ticketsRes is String && ticketsRes.trim().isNotEmpty) {
+              final decoded = jsonDecode(ticketsRes);
+              if (decoded is Map && decoded['items'] is List) {
+                rawItems = decoded['items'] as List<dynamic>;
+              }
+            }
+            for (final item in rawItems) {
+              if (item is Map) {
+                final bId = item['booking_id']?.toString() ?? '';
+                final tNum = item['ticket_number']?.toString().trim() ?? '';
+                if (tNum.isNotEmpty && (bId == widget.bookingId || rawItems.length == 1)) {
+                  ticketNumber = tNum;
+                  break;
+                }
+              }
+            }
+            if (ticketNumber != null && ticketNumber.isNotEmpty && mounted) {
+              setState(() => _resolvedTicketNumber = ticketNumber);
+            }
+          } catch (e) { debugPrint('[SmartTrip Validate] GET /tickets failed: ' + e.toString()); }
+        }
+
+        final payloadData = <String, dynamic>{
+          'qr_payload': _qrPayload,
+          'booking_id': widget.bookingId,
+          'booking_reference': widget.bookingReference,
+          'tx_ref': widget.txRef,
+        };
+        if (ticketNumber != null && ticketNumber.trim().isNotEmpty) {
+          payloadData['ticket_number'] = ticketNumber.trim();
+        }
+
         response = await widget.apiClient!.post<dynamic>(
           '/tickets/validate',
-          data: <String, dynamic>{
-            'qr_payload': _qrPayload,
-            'booking_id': widget.bookingId,
-            'booking_reference': widget.bookingReference,
-            'tx_ref': widget.txRef,
-          },
+          data: payloadData,
         );
       }
 

@@ -407,6 +407,19 @@ def _resolve_ticket_for_validation(
         )
         return db.scalars(stmt).first()
 
+    try:
+        parsed_uuid = uuid.UUID(raw_booking_id)
+        stmt = (
+            select(Ticket)
+            .where(Ticket.booking_id == parsed_uuid)
+            .order_by(Ticket.created_at.desc())
+            .with_for_update()
+            .limit(1)
+        )
+        return db.scalars(stmt).first()
+    except ValueError:
+        pass
+
     return None
 
 

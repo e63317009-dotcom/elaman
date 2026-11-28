@@ -24,7 +24,9 @@ Does not create tables or modify the database schema.
 
 from __future__ import annotations
 
+import json
 import logging
+import uuid
 from datetime import datetime, timezone
 from enum import Enum
 from math import ceil
@@ -47,7 +49,6 @@ from sqlalchemy.orm import Session
 from app.api.auth import get_current_user
 from app.database import get_db
 from app.models import Booking, Ticket, User
-import uuid
 
 
 # ============================================================================
@@ -108,31 +109,35 @@ class TicketValidationRequest(BaseModel):
     Ticket number or scanned QR payload submitted for boarding validation.
 
     Supports:
-      - ticket_number directly
-      - qr_payload formatted as 'SMARTTRIP|REF:...|BOOKING:...|TX:...'
-      - optional booking_id / booking_reference hints
+    - ticket_id / ticket_number directly
+    - qr_payload formatted as 'SMARTTRIP|REF:...|BOOKING:...|TX:...' or JSON
+    - optional booking_id / booking_reference / booking_seat_id / tx_ref hints
     """
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
+    ticket_id: str | None = Field(default=None, max_length=120)
     ticket_number: str | None = Field(default=None, max_length=120)
     qr_payload: str | None = Field(default=None, max_length=500)
     booking_id: str | int | None = Field(default=None)
     booking_reference: str | None = Field(default=None, max_length=120)
+    booking_seat_id: str | None = Field(default=None, max_length=120)
     tx_ref: str | None = Field(default=None, max_length=160)
 
     @model_validator(mode="after")
     def _ensure_identifier(self) -> "TicketValidationRequest":
         if not any(
             [
+                (self.ticket_id or "").strip(),
                 (self.ticket_number or "").strip(),
                 (self.qr_payload or "").strip(),
                 self.booking_id is not None and str(self.booking_id).strip() != "",
                 (self.booking_reference or "").strip(),
+                (self.booking_seat_id or "").strip(),
             ]
         ):
             raise ValueError(
-                "Provide ticket_number, qr_payload, booking_id, or booking_reference."
+                "Provide ticket_id, ticket_number, qr_payload, booking_id, booking_reference, or booking_seat_id."
             )
         return self
 
@@ -201,7 +206,6 @@ def _parse_qr_payload(qr_payload: str | None) -> dict[str, str]:
         return parsed
     raw = qr_payload.strip()
     if raw.startswith("{"):
-        import json
         try:
             obj = json.loads(raw)
             if isinstance(obj, dict):
@@ -380,40 +384,117 @@ def _resolve_ticket_for_validation(
     db: Session,
     payload: TicketValidationRequest,
 ) -> Ticket | None:
-    """Locate and lock a ticket by ticket_number, QR reference, or booking."""
+    """Locate and lock a ticket by ticket_id, ticket_number, QR reference, or booking."""
     qr_fields = _parse_qr_payload(payload.qr_payload)
-    candidate_number = ((payload.ticket_number or "").strip() or qr_fields.get("REF", "").strip() or qr_fields.get("TICKET_NUMBER", "").strip())
-    raw_ticket_id = str(getattr(payload, "ticket_id", "") or "" ).strip()
+    candidate_number = (
+        (payload.ticket_number or "").strip()
+        or qr_fields.get("REF", "").strip()
+        or qr_fields.get("TICKET_NUMBER", "").strip()
+    )
+    raw_ticket_id = (
+        str(getattr(payload, "ticket_id", "") or "").strip()
+        or qr_fields.get("TICKET_ID", "").strip()
+    )
     if raw_ticket_id:
         try:
             parsed_tid = uuid.UUID(raw_ticket_id)
-            t_stmt = select(Ticket).where(Ticket.id == parsed_tid).with_for_update().limit(1)
+            t_stmt = (
+                select(Ticket)
+                .where(Ticket.id == parsed_tid)
+                .with_for_update()
+                .limit(1)
+            )
             ticket = db.scalars(t_stmt).first()
             if ticket is not None:
                 return ticket
         except ValueError:
             pass
+
     if candidate_number:
-        stmt = select(Ticket).where(func.lower(Ticket.ticket_number) == candidate_number.lower()).with_for_update().limit(1)
+        stmt = (
+            select(Ticket)
+            .where(func.lower(Ticket.ticket_number) == candidate_number.lower())
+            .with_for_update()
+            .limit(1)
+        )
         ticket = db.scalars(stmt).first()
         if ticket is not None:
             return ticket
-    raw_booking_id = (str(payload.booking_id).strip() if payload.booking_id is not None and str(payload.booking_id).strip() != "" else qr_fields.get("BOOKING", "").strip())
-    booking_ref = ((payload.booking_reference or "").strip() or qr_fields.get("BOOKING_REFERENCE", "").strip())
+
+    raw_booking_id = (
+        str(payload.booking_id).strip()
+        if payload.booking_id is not None and str(payload.booking_id).strip() != ""
+        else qr_fields.get("BOOKING", "").strip()
+    )
+    booking_ref = (
+        (payload.booking_reference or "").strip()
+        or qr_fields.get("BOOKING_REFERENCE", "").strip()
+    )
     if not raw_booking_id and booking_ref and hasattr(Booking, "booking_reference"):
-        b_stmt = select(Booking.id).where(func.lower(Booking.booking_reference) == booking_ref.lower()).limit(1)
+        b_stmt = (
+            select(Booking.id)
+            .where(func.lower(Booking.booking_reference) == booking_ref.lower())
+            .limit(1)
+        )
         found_booking_id = db.scalars(b_stmt).first()
         if found_booking_id is not None:
             raw_booking_id = str(found_booking_id)
+
     if raw_booking_id.isdigit():
-        stmt = select(Ticket).where(Ticket.booking_id == int(raw_booking_id)).order_by(Ticket.id.desc()).with_for_update().limit(1)
-        return db.scalars(stmt).first()
-    try:
-        parsed_uuid = uuid.UUID(raw_booking_id)
-        stmt = select(Ticket).where(Ticket.booking_id == parsed_uuid).order_by(Ticket.created_at.desc()).with_for_update().limit(1)
-        return db.scalars(stmt).first()
-    except ValueError:
-        pass
+        stmt = (
+            select(Ticket)
+            .where(Ticket.booking_id == int(raw_booking_id))
+            .order_by(Ticket.id.desc())
+            .with_for_update()
+            .limit(1)
+        )
+        ticket = db.scalars(stmt).first()
+        if ticket is not None:
+            return ticket
+
+    if raw_booking_id:
+        try:
+            parsed_uuid = uuid.UUID(raw_booking_id)
+            stmt = (
+                select(Ticket)
+                .where(Ticket.booking_id == parsed_uuid)
+                .order_by(Ticket.created_at.desc())
+                .with_for_update()
+                .limit(1)
+            )
+            ticket = db.scalars(stmt).first()
+            if ticket is not None:
+                return ticket
+        except ValueError:
+            pass
+
+    raw_seat_id = (
+        str(getattr(payload, "booking_seat_id", "") or "").strip()
+        or qr_fields.get("BOOKING_SEAT_ID", "").strip()
+    )
+    if raw_seat_id and hasattr(Ticket, "booking_seat_id"):
+        try:
+            parsed_sid = uuid.UUID(raw_seat_id)
+            s_stmt = (
+                select(Ticket)
+                .where(Ticket.booking_seat_id == parsed_sid)
+                .with_for_update()
+                .limit(1)
+            )
+            ticket = db.scalars(s_stmt).first()
+            if ticket is not None:
+                return ticket
+        except ValueError:
+            pass
+
+    logger.warning(
+        "Ticket not resolved for validation: ticket_id=%r candidate_number=%r booking_id=%r booking_ref=%r seat_id=%r",
+        raw_ticket_id,
+        candidate_number,
+        raw_booking_id,
+        booking_ref,
+        raw_seat_id,
+    )
     return None
 
 

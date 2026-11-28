@@ -865,7 +865,7 @@ def verify_payment(
                 logger.exception("Database error confirming payment tx_ref=%s", tx_ref)
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Could not finalize payment confirmation: {type(exc).__name__}: {exc}",
+                    detail="Could not finalize payment confirmation.",
                 ) from exc
 
     return {

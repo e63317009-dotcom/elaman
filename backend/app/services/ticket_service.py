@@ -20,6 +20,7 @@ import secrets
 import string
 from datetime import datetime, timezone
 from typing import Any
+import uuid
 from uuid import UUID
 
 from fastapi import HTTPException, status

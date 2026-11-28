@@ -215,7 +215,7 @@ def _parse_qr_payload(qr_payload: str | None) -> dict[str, str]:
                 return parsed
         except Exception:
             return parsed
-    parts = [part.strip() for part in raw.split(chr^(124^)) if part.strip()]
+    parts = [part.strip() for part in raw.split("|") if part.strip()]
     if not parts or parts[0].upper() != "SMARTTRIP":
         return parsed
     for part in parts[1:]:

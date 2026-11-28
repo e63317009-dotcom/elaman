@@ -505,7 +505,7 @@ def _mark_payment_and_booking_paid(
                 if book_status_col:
                     col_obj = book_cols[book_status_col]
                     enum_cls = getattr(col_obj.property.columns[0].type, "enum_class", None)
-                    target_val = "CONFIRMED"
+                    target_val = "confirmed"
                     if enum_cls is not None:
                         for member in enum_cls:
                             if str(member.value).lower() in ("confirmed", "paid"):

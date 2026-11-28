@@ -381,54 +381,29 @@ def _resolve_ticket_for_validation(
     payload: TicketValidationRequest,
 ) -> Ticket | None:
     """Locate and lock a ticket by ticket_number, QR reference, or booking."""
-
     qr_fields = _parse_qr_payload(payload.qr_payload)
-    candidate_number = (
-        (payload.ticket_number or "").strip()
-        or qr_fields.get("REF", "")
-        or (payload.booking_reference or "").strip()
-    )
-
+    candidate_number = ((payload.ticket_number or "").strip() or qr_fields.get("REF", "").strip() or qr_fields.get("TICKET_NUMBER", "").strip())
     if candidate_number:
-        stmt = (
-            select(Ticket)
-            .where(Ticket.ticket_number == candidate_number)
-            .with_for_update()
-            .limit(1)
-        )
+        stmt = select(Ticket).where(func.lower(Ticket.ticket_number) == candidate_number.lower()).with_for_update().limit(1)
         ticket = db.scalars(stmt).first()
         if ticket is not None:
             return ticket
-
-    raw_booking_id = (
-        str(payload.booking_id).strip()
-        if payload.booking_id is not None and str(payload.booking_id).strip() != ""
-        else qr_fields.get("BOOKING", "")
-    )
-
+    raw_booking_id = (str(payload.booking_id).strip() if payload.booking_id is not None and str(payload.booking_id).strip() != "" else qr_fields.get("BOOKING", "").strip())
+    booking_ref = ((payload.booking_reference or "").strip() or qr_fields.get("BOOKING_REFERENCE", "").strip())
+    if not raw_booking_id and booking_ref and hasattr(Booking, "booking_reference"):
+        b_stmt = select(Booking.id).where(func.lower(Booking.booking_reference) == booking_ref.lower()).limit(1)
+        found_booking_id = db.scalars(b_stmt).first()
+        if found_booking_id is not None:
+            raw_booking_id = str(found_booking_id)
     if raw_booking_id.isdigit():
-        stmt = (
-            select(Ticket)
-            .where(Ticket.booking_id == int(raw_booking_id))
-            .order_by(Ticket.id.desc())
-            .with_for_update()
-            .limit(1)
-        )
+        stmt = select(Ticket).where(Ticket.booking_id == int(raw_booking_id)).order_by(Ticket.id.desc()).with_for_update().limit(1)
         return db.scalars(stmt).first()
-
     try:
         parsed_uuid = uuid.UUID(raw_booking_id)
-        stmt = (
-            select(Ticket)
-            .where(Ticket.booking_id == parsed_uuid)
-            .order_by(Ticket.created_at.desc())
-            .with_for_update()
-            .limit(1)
-        )
+        stmt = select(Ticket).where(Ticket.booking_id == parsed_uuid).order_by(Ticket.created_at.desc()).with_for_update().limit(1)
         return db.scalars(stmt).first()
     except ValueError:
         pass
-
     return None
 
 

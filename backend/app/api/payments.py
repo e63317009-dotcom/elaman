@@ -852,7 +852,7 @@ def verify_payment(
         )
         method_col = _find_column(pay_cols, METHOD_COLUMN_CANDIDATES)
         pay_method = str(getattr(getattr(payment, method_col, None), "value", getattr(payment, method_col, None) or "")).lower() if method_col else ""
-        if (sandbox and allow_sandbox) or pay_method in ('mock', 'other') or tx_ref.strip^(^).upper^(^).startswith^('ST-PAY-'^):
+        if (sandbox and allow_sandbox) or pay_method in ('mock', 'other') or tx_ref.strip().upper().startswith('ST-PAY-'):
             verified, provider_ref = True, f"SANDBOX-{tx_ref}"
         else:
             verified, provider_ref = _verify_with_provider(tx_ref.strip())

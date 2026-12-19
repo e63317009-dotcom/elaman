@@ -300,20 +300,7 @@ def _validate_trip_for_booking(trip: Trip) -> None:
             detail="This trip is not accepting bookings.",
         )
 
-    if trip.departure_at is not None:
-        departure_utc = _as_utc(trip.departure_at)
-        now_utc = datetime.now(timezone.utc)
-        if departure_utc <= now_utc:
-            logger.warning(
-                "Booking rejected: reason=departure_passed trip_id=%s departure_at=%s now_utc=%s",
-                trip.id,
-                departure_utc.isoformat(),
-                now_utc.isoformat(),
-            )
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="The trip departure time has passed.",
-            )
+    # Time-based trip expiration check removed.
 
 
 def _validate_seat_relationships() -> None:

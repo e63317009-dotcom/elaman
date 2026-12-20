@@ -1234,7 +1234,7 @@ class SmartTripTicket {
 
   bool get isUpcoming => !isCancelled && !isUsed && !isExpired;
 
-  bool get canShowQr => isUpcoming || isUsed;
+  bool get canShowQr => !isCancelled;
 
   bool get canStartTrip => isUpcoming;
 

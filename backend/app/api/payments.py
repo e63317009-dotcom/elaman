@@ -465,18 +465,16 @@ def _mark_payment_and_booking_paid(
     current_status = getattr(payment, status_col, None)
     current_status_str = str(getattr(current_status, "value", current_status)).lower()
 
-    if current_status_str == "successful":
-        return
-
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    _set_column_value(payment, pay_cols, status_col, "successful")
-    _set_column_value(
-        payment,
-        pay_cols,
-        _find_column(pay_cols, ("paid_at", "completed_at", "updated_at")),
-        now,
-    )
-    _set_column_value(payment, pay_cols, _find_column(pay_cols, ("updated_at",)), now)
+    if current_status_str != "successful":
+        _set_column_value(payment, pay_cols, status_col, "successful")
+        _set_column_value(
+            payment,
+            pay_cols,
+            _find_column(pay_cols, ("paid_at", "completed_at", "updated_at")),
+            now,
+        )
+        _set_column_value(payment, pay_cols, _find_column(pay_cols, ("updated_at",)), now)
 
     if provider_ref:
         _set_column_value(
@@ -845,7 +843,9 @@ def verify_payment(
         getattr(getattr(payment, status_col, None), "value", getattr(payment, status_col, None))
     ).lower()
 
-    if current_status != "successful":
+    if current_status == "successful":
+        verified, provider_ref = True, None
+    else:
         allow_sandbox = (
             getattr(settings, "is_development", False)
             or os.getenv("ENVIRONMENT", "").lower() in ("development", "dev", "local")
@@ -857,18 +857,18 @@ def verify_payment(
         else:
             verified, provider_ref = _verify_with_provider(tx_ref.strip())
 
-        if verified:
-            try:
-                _mark_payment_and_booking_paid(db, payment, provider_ref=provider_ref)
-                db.commit()
-                db.refresh(payment)
-            except SQLAlchemyError as exc:
-                db.rollback()
-                logger.exception("Database error confirming payment tx_ref=%s", tx_ref)
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="Could not finalize payment confirmation.",
-                ) from exc
+    if verified:
+        try:
+            _mark_payment_and_booking_paid(db, payment, provider_ref=provider_ref)
+            db.commit()
+            db.refresh(payment)
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.exception("Database error confirming payment tx_ref=%s", tx_ref)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Could not finalize payment confirmation.",
+            ) from exc
 
     return {
         "tx_ref": tx_ref,

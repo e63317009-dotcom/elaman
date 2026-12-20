@@ -102,37 +102,37 @@ abstract class AppLocalizations {
     Locale('ti'),
   ];
 
-  /// No description provided for @appTitle.
+  /// Localized string for appTitle
   ///
   /// In en, this message translates to:
   /// **'SmartTrip Ethiopia'**
   String get appTitle;
 
-  /// No description provided for @homeHeadline.
+  /// Localized string for homeHeadline
   ///
   /// In en, this message translates to:
   /// **'Intercity trips across Ethiopia'**
   String get homeHeadline;
 
-  /// No description provided for @homeSubtitle.
+  /// Localized string for homeSubtitle
   ///
   /// In en, this message translates to:
   /// **'View multiple departures from one origin and check each bus turn.'**
   String get homeSubtitle;
 
-  /// No description provided for @selectOrigin.
+  /// Localized string for selectOrigin
   ///
   /// In en, this message translates to:
   /// **'Select origin station / city'**
   String get selectOrigin;
 
-  /// No description provided for @allOrigins.
+  /// Localized string for allOrigins
   ///
   /// In en, this message translates to:
   /// **'All origins'**
   String get allOrigins;
 
-  /// No description provided for @availableTripsAndTurns.
+  /// Localized string for availableTripsAndTurns
   ///
   /// In en, this message translates to:
   /// **'Available trips & turns'**
@@ -162,7 +162,7 @@ abstract class AppLocalizations {
   /// **'Turn #{turn} of {total} from {origin}'**
   String turnOfFromOrigin(int turn, int total, String origin);
 
-  /// No description provided for @nextTurnBadge.
+  /// Localized string for nextTurnBadge
   ///
   /// In en, this message translates to:
   /// **'NEXT TURN'**
@@ -174,13 +174,13 @@ abstract class AppLocalizations {
   /// **'Departure: {time}'**
   String departureLabel(String time);
 
-  /// No description provided for @fareLabel.
+  /// Localized string for fareLabel
   ///
   /// In en, this message translates to:
   /// **'Fare'**
   String get fareLabel;
 
-  /// No description provided for @availableSeatsLabel.
+  /// Localized string for availableSeatsLabel
   ///
   /// In en, this message translates to:
   /// **'Available seats'**
@@ -192,67 +192,67 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 seat left} other{{count} seats left}}'**
   String seatsLeftCount(int count);
 
-  /// No description provided for @soldOutLabel.
+  /// Localized string for soldOutLabel
   ///
   /// In en, this message translates to:
   /// **'Sold out'**
   String get soldOutLabel;
 
-  /// No description provided for @selectSeatsAndDetails.
+  /// Localized string for selectSeatsAndDetails
   ///
   /// In en, this message translates to:
   /// **'Select seats & details'**
   String get selectSeatsAndDetails;
 
-  /// No description provided for @searchHint.
+  /// Localized string for searchHint
   ///
   /// In en, this message translates to:
   /// **'Search city, route, bus operator or status'**
   String get searchHint;
 
-  /// No description provided for @refreshTrips.
+  /// Localized string for refreshTrips
   ///
   /// In en, this message translates to:
   /// **'Refresh trips'**
   String get refreshTrips;
 
-  /// No description provided for @accountTooltip.
+  /// Localized string for accountTooltip
   ///
   /// In en, this message translates to:
   /// **'Account'**
   String get accountTooltip;
 
-  /// No description provided for @signInTooltip.
+  /// Localized string for signInTooltip
   ///
   /// In en, this message translates to:
   /// **'Sign in'**
   String get signInTooltip;
 
-  /// No description provided for @clearSearchAndFilter.
+  /// Localized string for clearSearchAndFilter
   ///
   /// In en, this message translates to:
   /// **'Clear search & filter'**
   String get clearSearchAndFilter;
 
-  /// No description provided for @clearFilters.
+  /// Localized string for clearFilters
   ///
   /// In en, this message translates to:
   /// **'Clear filters'**
   String get clearFilters;
 
-  /// No description provided for @findingTrips.
+  /// Localized string for findingTrips
   ///
   /// In en, this message translates to:
   /// **'Finding your trips...'**
   String get findingTrips;
 
-  /// No description provided for @connectingBackend.
+  /// Localized string for connectingBackend
   ///
   /// In en, this message translates to:
   /// **'Connecting to SmartTrip Ethiopia'**
   String get connectingBackend;
 
-  /// No description provided for @unableToLoadTripsTitle.
+  /// Localized string for unableToLoadTripsTitle
   ///
   /// In en, this message translates to:
   /// **'Unable to load trips'**
@@ -264,37 +264,37 @@ abstract class AppLocalizations {
   /// **'Unable to load trips: {error}'**
   String unableToLoadTripsMessage(String error);
 
-  /// No description provided for @tryAgain.
+  /// Localized string for tryAgain
   ///
   /// In en, this message translates to:
   /// **'Try again'**
   String get tryAgain;
 
-  /// No description provided for @noMatchingTripsTitle.
+  /// Localized string for noMatchingTripsTitle
   ///
   /// In en, this message translates to:
   /// **'No matching trips'**
   String get noMatchingTripsTitle;
 
-  /// No description provided for @noTripsAvailableTitle.
+  /// Localized string for noTripsAvailableTitle
   ///
   /// In en, this message translates to:
   /// **'No trips available'**
   String get noTripsAvailableTitle;
 
-  /// No description provided for @noMatchingTripsMessage.
+  /// Localized string for noMatchingTripsMessage
   ///
   /// In en, this message translates to:
   /// **'Try a different city, route, bus operator, or origin filter.'**
   String get noMatchingTripsMessage;
 
-  /// No description provided for @noTripsAvailableMessage.
+  /// Localized string for noTripsAvailableMessage
   ///
   /// In en, this message translates to:
   /// **'There are no trips to display right now. Please check again later.'**
   String get noTripsAvailableMessage;
 
-  /// No description provided for @signedInSnackBar.
+  /// Localized string for signedInSnackBar
   ///
   /// In en, this message translates to:
   /// **'Signed in to SmartTrip Ethiopia.'**

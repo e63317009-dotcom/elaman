@@ -254,7 +254,7 @@ class _TicketQrState extends State<TicketQr> {
         ? widget.startedTripLabel!
         : _tr(
             l10n,
-            en: 'Trip Started • Active Journey',
+            en: 'Trip Started • Bon voyage',
             am: 'ጉዞ ተጀምሯል • መልካም ጉዞ',
             om: 'Imalli Jalqabameera • Imala Hojiirra Jiru',
             ti: 'ጉዕዞ ተጀሚሩ • ንጡፍ ጉዕዞ',

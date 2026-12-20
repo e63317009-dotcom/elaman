@@ -1,77 +1,181 @@
 {
   "@@locale": "en",
   "appTitle": "SmartTrip Ethiopia",
+  "@appTitle": {
+    "description": "Localized string for appTitle"
+  },
   "homeHeadline": "Intercity trips across Ethiopia",
+  "@homeHeadline": {
+    "description": "Localized string for homeHeadline"
+  },
   "homeSubtitle": "View multiple departures from one origin and check each bus turn.",
+  "@homeSubtitle": {
+    "description": "Localized string for homeSubtitle"
+  },
   "selectOrigin": "Select origin station / city",
+  "@selectOrigin": {
+    "description": "Localized string for selectOrigin"
+  },
   "allOrigins": "All origins",
+  "@allOrigins": {
+    "description": "Localized string for allOrigins"
+  },
   "availableTripsAndTurns": "Available trips & turns",
+  "@availableTripsAndTurns": {
+    "description": "Localized string for availableTripsAndTurns"
+  },
   "originDeparturesCount": "{origin} departures ({count})",
   "@originDeparturesCount": {
     "placeholders": {
-      "origin": { "type": "String" },
-      "count": { "type": "int" }
+      "origin": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
     }
   },
   "originQueueSummary": "{origin} · {count, plural, =1{1 bus} other{{count} buses}} in departure queue",
   "@originQueueSummary": {
     "placeholders": {
-      "origin": { "type": "String" },
-      "count": { "type": "int" }
+      "origin": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
     }
   },
   "nextTurnBanner": "Next turn: #{turn} → {destination} at {departureTime}",
   "@nextTurnBanner": {
     "placeholders": {
-      "turn": { "type": "int" },
-      "destination": { "type": "String" },
-      "departureTime": { "type": "String" }
+      "turn": {
+        "type": "int"
+      },
+      "destination": {
+        "type": "String"
+      },
+      "departureTime": {
+        "type": "String"
+      }
     }
   },
   "turnOfFromOrigin": "Turn #{turn} of {total} from {origin}",
   "@turnOfFromOrigin": {
     "placeholders": {
-      "turn": { "type": "int" },
-      "total": { "type": "int" },
-      "origin": { "type": "String" }
+      "turn": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "origin": {
+        "type": "String"
+      }
     }
   },
   "nextTurnBadge": "NEXT TURN",
+  "@nextTurnBadge": {
+    "description": "Localized string for nextTurnBadge"
+  },
   "departureLabel": "Departure: {time}",
   "@departureLabel": {
     "placeholders": {
-      "time": { "type": "String" }
+      "time": {
+        "type": "String"
+      }
     }
   },
   "fareLabel": "Fare",
+  "@fareLabel": {
+    "description": "Localized string for fareLabel"
+  },
   "availableSeatsLabel": "Available seats",
+  "@availableSeatsLabel": {
+    "description": "Localized string for availableSeatsLabel"
+  },
   "seatsLeftCount": "{count, plural, =1{1 seat left} other{{count} seats left}}",
   "@seatsLeftCount": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "soldOutLabel": "Sold out",
+  "@soldOutLabel": {
+    "description": "Localized string for soldOutLabel"
+  },
   "selectSeatsAndDetails": "Select seats & details",
+  "@selectSeatsAndDetails": {
+    "description": "Localized string for selectSeatsAndDetails"
+  },
   "searchHint": "Search city, route, bus operator or status",
+  "@searchHint": {
+    "description": "Localized string for searchHint"
+  },
   "refreshTrips": "Refresh trips",
+  "@refreshTrips": {
+    "description": "Localized string for refreshTrips"
+  },
   "accountTooltip": "Account",
+  "@accountTooltip": {
+    "description": "Localized string for accountTooltip"
+  },
   "signInTooltip": "Sign in",
+  "@signInTooltip": {
+    "description": "Localized string for signInTooltip"
+  },
   "clearSearchAndFilter": "Clear search & filter",
+  "@clearSearchAndFilter": {
+    "description": "Localized string for clearSearchAndFilter"
+  },
   "clearFilters": "Clear filters",
+  "@clearFilters": {
+    "description": "Localized string for clearFilters"
+  },
   "findingTrips": "Finding your trips...",
+  "@findingTrips": {
+    "description": "Localized string for findingTrips"
+  },
   "connectingBackend": "Connecting to SmartTrip Ethiopia",
+  "@connectingBackend": {
+    "description": "Localized string for connectingBackend"
+  },
   "unableToLoadTripsTitle": "Unable to load trips",
+  "@unableToLoadTripsTitle": {
+    "description": "Localized string for unableToLoadTripsTitle"
+  },
   "unableToLoadTripsMessage": "Unable to load trips: {error}",
   "@unableToLoadTripsMessage": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "tryAgain": "Try again",
+  "@tryAgain": {
+    "description": "Localized string for tryAgain"
+  },
   "noMatchingTripsTitle": "No matching trips",
+  "@noMatchingTripsTitle": {
+    "description": "Localized string for noMatchingTripsTitle"
+  },
   "noTripsAvailableTitle": "No trips available",
+  "@noTripsAvailableTitle": {
+    "description": "Localized string for noTripsAvailableTitle"
+  },
   "noMatchingTripsMessage": "Try a different city, route, bus operator, or origin filter.",
+  "@noMatchingTripsMessage": {
+    "description": "Localized string for noMatchingTripsMessage"
+  },
   "noTripsAvailableMessage": "There are no trips to display right now. Please check again later.",
-  "signedInSnackBar": "Signed in to SmartTrip Ethiopia."
+  "@noTripsAvailableMessage": {
+    "description": "Localized string for noTripsAvailableMessage"
+  },
+  "signedInSnackBar": "Signed in to SmartTrip Ethiopia.",
+  "@signedInSnackBar": {
+    "description": "Localized string for signedInSnackBar"
+  }
 }

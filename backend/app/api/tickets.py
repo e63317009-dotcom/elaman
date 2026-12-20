@@ -527,6 +527,13 @@ def _resolve_ticket_for_validation(
         or qr_fields.get("TX", "").strip()
         or qr_fields.get("TX_REF", "").strip()
     )
+    extra_code = (str(getattr(payload, 'code', '') or '').strip() or (str(getattr(payload, 'reference', '') or '').strip() or (payload.qr_payload or '').strip()))
+    if extra_code:
+        ext_stmt = select(Ticket).where(func.lower(Ticket.ticket_number) == extra_code.lower()).with_for_update().limit(1)
+        ticket = db.scalars(ext_stmt).first()
+        if ticket is not None:
+            return ticket
+
     if raw_tx_ref:
         try:
             from app.models import Payment
@@ -559,8 +566,35 @@ def _resolve_ticket_for_validation(
         except Exception:
             pass
 
+    _cands = [v.strip() for v in [raw_ticket_id, candidate_number, raw_booking_id, booking_ref, payload.qr_payload or ''] if isinstance(v, str) and v.strip()]
+    if _cands:
+        from sqlalchemy import or_, cast, String
+        for _raw in _cands:
+            _low = _raw.lower().strip()
+            _u = _low.replace('tkt-', '').strip()
+            _pat = f'%{_u}%'
+            _t_conds = [func.lower(Ticket.ticket_number) == _low, func.lower(Ticket.ticket_number) == _u, func.lower(Ticket.ticket_number).contains(_u), cast(Ticket.id, String).ilike(_pat), cast(Ticket.booking_id, String).ilike(_pat), cast(Ticket.booking_seat_id, String).ilike(_pat)]
+            t_m = db.scalars(select(Ticket).where(or_(*_t_conds)).with_for_update().limit(1)).first()
+            if t_m is not None:
+                return t_m
+            try:
+                _uid = uuid.UUID(_u)
+                t_u = db.scalars(select(Ticket).where((Ticket.id == _uid) | (Ticket.booking_id == _uid) | (Ticket.booking_seat_id == _uid)).with_for_update().limit(1)).first()
+                if t_u is not None:
+                    return t_u
+            except Exception:
+                pass
+            try:
+                from app.models import Booking
+                b_m = db.scalars(select(Booking).where((func.lower(Booking.booking_reference) == _low) | (func.lower(Booking.booking_reference) == _u) | (func.lower(Booking.booking_reference).contains(_u)) | (cast(Booking.id, String).ilike(_pat)))).first()
+                if b_m is not None:
+                    t_b = db.scalars(select(Ticket).where(Ticket.booking_id == b_m.id).with_for_update().limit(1)).first()
+                    if t_b is not None:
+                        return t_b
+            except Exception:
+                pass
     logger.warning(
-        "Ticket not resolved for validation: ticket_id=%r candidate_number=%r booking_id=%r booking_ref=%r seat_id=%r",
+        'Ticket not resolved for validation: ticket_id=%r candidate_number=%r booking_id=%r booking_ref=%r seat_id=%r',
         raw_ticket_id,
         candidate_number,
         raw_booking_id,

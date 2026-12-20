@@ -82,10 +82,7 @@ class GoogleAuthService {
                },
              ),
            ),
-       _storage =
-           storage ??
-           const FlutterSecureStorage(
-           ),
+       _storage = storage ?? const FlutterSecureStorage(),
        _googleSignIn =
            googleSignIn ??
            GoogleSignIn(

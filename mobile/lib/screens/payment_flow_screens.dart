@@ -262,7 +262,10 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
         );
       } catch (error) {
         final String text = error.toString().toLowerCase();
-        if (!text.contains('404') && !text.contains('not found') && !text.contains('403') && !text.contains('forbidden')) {
+        if (!text.contains('404') &&
+            !text.contains('not found') &&
+            !text.contains('403') &&
+            !text.contains('forbidden')) {
           rethrow;
         }
       }
@@ -721,7 +724,9 @@ class _ConfirmedTicketScreenState extends State<ConfirmedTicketScreen> {
   String? _resolvedTicketNumber;
 
   String get _qrPayload {
-    final refValue = (_resolvedTicketNumber != null && _resolvedTicketNumber!.trim().isNotEmpty)
+    final refValue =
+        (_resolvedTicketNumber != null &&
+            _resolvedTicketNumber!.trim().isNotEmpty)
         ? _resolvedTicketNumber!.trim()
         : widget.bookingReference;
     return 'SMARTTRIP|REF:$refValue|BOOKING:${widget.bookingId}|TX:${widget.txRef}';
@@ -767,7 +772,8 @@ class _ConfirmedTicketScreenState extends State<ConfirmedTicketScreen> {
               if (item is Map) {
                 final bId = item['booking_id']?.toString() ?? '';
                 final tNum = item['ticket_number']?.toString().trim() ?? '';
-                if (tNum.isNotEmpty && (bId == widget.bookingId || rawItems.length == 1)) {
+                if (tNum.isNotEmpty &&
+                    (bId == widget.bookingId || rawItems.length == 1)) {
                   ticketNumber = tNum;
                   break;
                 }
@@ -776,7 +782,9 @@ class _ConfirmedTicketScreenState extends State<ConfirmedTicketScreen> {
             if (ticketNumber != null && ticketNumber.isNotEmpty && mounted) {
               setState(() => _resolvedTicketNumber = ticketNumber);
             }
-          } catch (e) { debugPrint('[SmartTrip Validate] GET /tickets failed: ' + e.toString()); }
+          } catch (e) {
+            debugPrint('[SmartTrip Validate] GET /tickets failed: $e');
+          }
         }
 
         final payloadData = <String, dynamic>{
@@ -817,7 +825,10 @@ class _ConfirmedTicketScreenState extends State<ConfirmedTicketScreen> {
       if (!mounted) return;
       // Fallback for offline/sandbox testing when /tickets/validate is not yet deployed
       final text = error.toString().toLowerCase();
-      if (text.contains('404') || text.contains('not found') || text.contains('403') || text.contains('forbidden')) {
+      if (text.contains('404') ||
+          text.contains('not found') ||
+          text.contains('403') ||
+          text.contains('forbidden')) {
         final now = TimeOfDay.now().format(context);
         setState(() {
           _isJourneyActive = true;
@@ -939,7 +950,7 @@ class _ConfirmedTicketScreenState extends State<ConfirmedTicketScreen> {
                       const SizedBox(height: 10),
                       Text(
                         _isJourneyActive
-                            ? 'Boarded • Active Journey (${_journeyStartedAt ?? ''})'
+                            ? 'Boarded • Bon voyage (${_journeyStartedAt ?? ''})'
                             : 'Show this QR code when boarding',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,

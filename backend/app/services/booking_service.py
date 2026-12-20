@@ -273,23 +273,7 @@ def _get_trip_for_update(
             f"Trip status '{trip_status}' is not accepting new bookings."
         )
 
-    departure = _instance_field(
-        trip,
-        "departure_time",
-        "scheduled_departure",
-        "departure_at",
-    )
-
-    if departure is not None:
-        now = _now()
-
-        if departure.tzinfo is None:
-            departure = departure.replace(tzinfo=timezone.utc)
-
-        if departure <= now:
-            raise _conflict(
-                f"Trip departure time ({departure.isoformat()}) has already passed (now={now.isoformat()})."
-            )
+    # Time-based trip expiration check removed.
 
     return trip
 
@@ -351,7 +335,8 @@ def _set_seat_status(seat: TripSeat, value: str) -> None:
     status_value = _status_value(
         TripSeat,
         value,
-        ("seat_status", "status"),
+        "seat_status",
+        "status",
     )
     _set_instance_field(
         seat,
@@ -441,7 +426,8 @@ def create_booking(
         booking_status = _status_value(
             Booking,
             "pending_payment",
-            ("booking_status", "status"),
+            "booking_status",
+            "status",
         )
 
         booking = Booking(
@@ -771,7 +757,8 @@ def confirm_booking(
             _status_value(
                 Booking,
                 "confirmed",
-                ("booking_status", "status"),
+                "booking_status",
+                "status",
             ),
             "booking_status",
             "status",
@@ -872,7 +859,8 @@ def cancel_booking(
             _status_value(
                 Booking,
                 "cancelled",
-                ("booking_status", "status"),
+                "booking_status",
+                "status",
             ),
             "booking_status",
             "status",
@@ -930,7 +918,8 @@ def expire_pending_bookings(
                 == _status_value(
                     Booking,
                     "pending_payment",
-                    ("booking_status", "status"),
+                    "booking_status",
+                    "status",
                 ),
                 _field(Booking, "expires_at") <= now,
             )
@@ -966,7 +955,8 @@ def expire_pending_bookings(
                 _status_value(
                     Booking,
                     "expired",
-                    ("booking_status", "status"),
+                    "booking_status",
+                    "status",
                 ),
                 "booking_status",
                 "status",

@@ -85,12 +85,14 @@ class AuthService extends ChangeNotifier {
     required String email,
     required String phone,
     required String password,
+    String? role,
   }) async {
     _ensureOpen();
 
     final String cleanName = fullName.trim();
     final String cleanEmail = email.trim().toLowerCase();
     final String cleanPhone = _normalizePhone(phone);
+    final String? cleanRole = role?.trim().toLowerCase();
 
     _validateFullName(cleanName);
     _validateEmail(cleanEmail);
@@ -105,6 +107,7 @@ class AuthService extends ChangeNotifier {
           'email': cleanEmail,
           'phone': cleanPhone,
           'password': password,
+          if (cleanRole != null && cleanRole.isNotEmpty) 'role': cleanRole,
         },
       );
 

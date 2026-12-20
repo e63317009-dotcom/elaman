@@ -536,6 +536,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   bool _obscurePassword = true;
   bool _obscureConfirmation = true;
+  String _selectedRole = 'passenger';
   bool _isSubmitting = false;
   bool _acceptedTerms = false;
   String? _errorMessage;
@@ -599,6 +600,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         email: _emailController.text.trim(),
         phone: _phoneController.text.trim(),
         password: _passwordController.text,
+        role: _selectedRole,
       );
 
       final dynamic token = result['access_token'];
@@ -686,6 +688,32 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 autofillHints: const [AutofillHints.telephoneNumber],
                 enabled: !_isSubmitting,
                 validator: _AuthValidators.phone,
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedRole,
+                decoration: const InputDecoration(
+                  labelText: 'Account Role',
+                  prefixIcon: Icon(Icons.badge_outlined),
+                  border: OutlineInputBorder(),
+                ),
+                items: const <DropdownMenuItem<String>>[
+                  DropdownMenuItem<String>(
+                    value: 'passenger',
+                    child: Text('Passenger'),
+                  ),
+                  DropdownMenuItem<String>(
+                    value: 'driver',
+                    child: Text('Driver'),
+                  ),
+                ],
+                onChanged: _isSubmitting
+                    ? null
+                    : (String? value) {
+                        if (value != null) {
+                          setState(() => _selectedRole = value);
+                        }
+                      },
               ),
               const SizedBox(height: 16),
               _AuthTextField(
@@ -935,6 +963,9 @@ abstract final class _AuthValidators {
   static String? fullName(String? value) {
     final String name = value?.trim() ?? '';
     if (name.isEmpty) return 'Full name is required.';
+    if (RegExp(r'[0-9]').hasMatch(name)) {
+      return 'Full name must contain letters only.';
+    }
     if (name.length < 2) return 'Enter at least 2 characters.';
     if (name.length > 100) return 'Name is too long.';
     return null;

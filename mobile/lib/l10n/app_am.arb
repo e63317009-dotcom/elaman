@@ -1,77 +1,181 @@
 {
   "@@locale": "am",
   "appTitle": "ስማርትትሪፕ ኢትዮጵያ",
+  "@appTitle": {
+    "description": "Localized string for appTitle"
+  },
   "homeHeadline": "በኢትዮጵያ የከተማ ለከተማ ጉዞዎች",
+  "@homeHeadline": {
+    "description": "Localized string for homeHeadline"
+  },
   "homeSubtitle": "ከአንድ መነሻ የሚነሱ በርካታ መኪናዎችን እና የእያንዳንዱን ተራ ይመልከቱ።",
+  "@homeSubtitle": {
+    "description": "Localized string for homeSubtitle"
+  },
   "selectOrigin": "መነሻ ከተማ / መናሃሪያ ይምረጡ",
+  "@selectOrigin": {
+    "description": "Localized string for selectOrigin"
+  },
   "allOrigins": "ሁሉም መነሻዎች",
+  "@allOrigins": {
+    "description": "Localized string for allOrigins"
+  },
   "availableTripsAndTurns": "ያሉ ጉዞዎች እና ተራዎች",
+  "@availableTripsAndTurns": {
+    "description": "Localized string for availableTripsAndTurns"
+  },
   "originDeparturesCount": "ከ{origin} መነሻዎች ({count})",
   "@originDeparturesCount": {
     "placeholders": {
-      "origin": { "type": "String" },
-      "count": { "type": "int" }
+      "origin": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
     }
   },
   "originQueueSummary": "{origin} · በመነሻ ተራ ላይ {count, plural, =1{1 መኪና} other{{count} መኪናዎች}} አሉ",
   "@originQueueSummary": {
     "placeholders": {
-      "origin": { "type": "String" },
-      "count": { "type": "int" }
+      "origin": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
     }
   },
   "nextTurnBanner": "ቀጣይ ተራ፡ #{turn} → {destination} ({departureTime})",
   "@nextTurnBanner": {
     "placeholders": {
-      "turn": { "type": "int" },
-      "destination": { "type": "String" },
-      "departureTime": { "type": "String" }
+      "turn": {
+        "type": "int"
+      },
+      "destination": {
+        "type": "String"
+      },
+      "departureTime": {
+        "type": "String"
+      }
     }
   },
   "turnOfFromOrigin": "ከ{origin} {turn}ኛ ተራ (ከ{total})",
   "@turnOfFromOrigin": {
     "placeholders": {
-      "turn": { "type": "int" },
-      "total": { "type": "int" },
-      "origin": { "type": "String" }
+      "turn": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "origin": {
+        "type": "String"
+      }
     }
   },
   "nextTurnBadge": "ቀጣይ ተራ",
+  "@nextTurnBadge": {
+    "description": "Localized string for nextTurnBadge"
+  },
   "departureLabel": "መነሻ ሰዓት፡ {time}",
   "@departureLabel": {
     "placeholders": {
-      "time": { "type": "String" }
+      "time": {
+        "type": "String"
+      }
     }
   },
   "fareLabel": "ዋጋ",
+  "@fareLabel": {
+    "description": "Localized string for fareLabel"
+  },
   "availableSeatsLabel": "ክፍት ወንበሮች",
+  "@availableSeatsLabel": {
+    "description": "Localized string for availableSeatsLabel"
+  },
   "seatsLeftCount": "{count, plural, =1{1 ወንበር ቀርቷል} other{{count} ወንበሮች ቀርተዋል}}",
   "@seatsLeftCount": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "soldOutLabel": "ተጠናቋል",
+  "@soldOutLabel": {
+    "description": "Localized string for soldOutLabel"
+  },
   "selectSeatsAndDetails": "ወንበር እና ዝርዝር ይምረጡ",
+  "@selectSeatsAndDetails": {
+    "description": "Localized string for selectSeatsAndDetails"
+  },
   "searchHint": "ከተማ፣ መስመር፣ የአውቶቡስ ድርጅት ወይም ሁኔታ ይፈልጉ",
+  "@searchHint": {
+    "description": "Localized string for searchHint"
+  },
   "refreshTrips": "ጉዞዎችን ያድሱ",
+  "@refreshTrips": {
+    "description": "Localized string for refreshTrips"
+  },
   "accountTooltip": "መለያ",
+  "@accountTooltip": {
+    "description": "Localized string for accountTooltip"
+  },
   "signInTooltip": "ይግቡ",
+  "@signInTooltip": {
+    "description": "Localized string for signInTooltip"
+  },
   "clearSearchAndFilter": "ፍለጋ እና ማጣሪያ አጽዳ",
+  "@clearSearchAndFilter": {
+    "description": "Localized string for clearSearchAndFilter"
+  },
   "clearFilters": "ማጣሪያዎችን አጽዳ",
+  "@clearFilters": {
+    "description": "Localized string for clearFilters"
+  },
   "findingTrips": "ጉዞዎችን በመፈለግ ላይ...",
+  "@findingTrips": {
+    "description": "Localized string for findingTrips"
+  },
   "connectingBackend": "ከስማርትትሪፕ ኢትዮጵያ ጋር በመገናኘት ላይ",
+  "@connectingBackend": {
+    "description": "Localized string for connectingBackend"
+  },
   "unableToLoadTripsTitle": "ጉዞዎችን መጫን አልተቻለም",
+  "@unableToLoadTripsTitle": {
+    "description": "Localized string for unableToLoadTripsTitle"
+  },
   "unableToLoadTripsMessage": "ጉዞዎችን መጫን አልተቻለም፡ {error}",
   "@unableToLoadTripsMessage": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "tryAgain": "እንደገና ይሞክሩ",
+  "@tryAgain": {
+    "description": "Localized string for tryAgain"
+  },
   "noMatchingTripsTitle": "የሚመሳሰል ጉዞ የለም",
+  "@noMatchingTripsTitle": {
+    "description": "Localized string for noMatchingTripsTitle"
+  },
   "noTripsAvailableTitle": "ምንም ጉዞ የለም",
+  "@noTripsAvailableTitle": {
+    "description": "Localized string for noTripsAvailableTitle"
+  },
   "noMatchingTripsMessage": "ሌላ ከተማ፣ መስመር፣ የአውቶቡስ ድርጅት ወይም የመነሻ ማጣሪያ ይሞክሩ።",
+  "@noMatchingTripsMessage": {
+    "description": "Localized string for noMatchingTripsMessage"
+  },
   "noTripsAvailableMessage": "በአሁኑ ሰዓት የሚታዩ ጉዞዎች የሉም። እባክዎ ቆይተው እንደገና ይሞክሩ።",
-  "signedInSnackBar": "ወደ ስማርትትሪፕ ኢትዮጵያ ገብተዋል።"
+  "@noTripsAvailableMessage": {
+    "description": "Localized string for noTripsAvailableMessage"
+  },
+  "signedInSnackBar": "ወደ ስማርትትሪፕ ኢትዮጵያ ገብተዋል።",
+  "@signedInSnackBar": {
+    "description": "Localized string for signedInSnackBar"
+  }
 }

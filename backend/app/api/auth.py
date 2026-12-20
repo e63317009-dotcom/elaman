@@ -83,6 +83,7 @@ class RegisterRequest(BaseModel):
     phone: str = Field(min_length=9, max_length=30)
     password: SecretStr = Field(min_length=8)
     language: str = Field(default="en", min_length=2, max_length=10)
+    role: str = Field(default="passenger", pattern="^(passenger|driver)$")
 
 
 class LoginRequest(BaseModel):
@@ -412,7 +413,7 @@ def register(
         "phone": phone,
         "language": lang,
         "preferred_language": lang,
-        "role": "passenger",
+        "role": payload.role,
         "status": "active",
         "created_at": now_utc,
         "updated_at": now_utc,

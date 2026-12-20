@@ -743,6 +743,7 @@ class _TicketsScreenState extends State<TicketsScreen> {
             onPressed: _isLoading ? null : _loadTickets,
             icon: const Icon(Icons.refresh_rounded, color: _primary),
           ),
+          IconButton(tooltip: 'Logout', onPressed: () async { await AppServices.instance.logout(); if (!context.mounted) return; Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false); }, icon: const Icon(Icons.logout_rounded, color: Colors.redAccent)),
           _buildAppBarLanguageAction(l10n),
           const SizedBox(width: 8),
         ],
@@ -1227,10 +1228,7 @@ class SmartTripTicket {
       _normalized.contains('boarded') ||
       _normalized.contains('completed');
 
-  bool get isExpired =>
-      !isCancelled &&
-      !isUsed &&
-      (_normalized.contains('expire') || departureAt.isBefore(DateTime.now()));
+  bool get isExpired => !isCancelled && !isUsed && _normalized.contains('expire');
 
   bool get isUpcoming => !isCancelled && !isUsed && !isExpired;
 
@@ -1238,35 +1236,67 @@ class SmartTripTicket {
 
   bool get canStartTrip => isUpcoming;
 
-
   factory SmartTripTicket.fromJson(Map<String, dynamic> json) {
     String? strOrNull(Object? v) {
       if (v == null) return null;
       final s = v.toString().trim();
       return s.isEmpty ? null : s;
     }
+
     DateTime? parseDt(Object? v) {
       final s = strOrNull(v);
       return s == null ? null : DateTime.tryParse(s);
     }
-    final trip = json['trip'] is Map<String, dynamic> ? json['trip'] as Map<String, dynamic> : const <String, dynamic>{};
-    final booking = json['booking'] is Map<String, dynamic> ? json['booking'] as Map<String, dynamic> : const <String, dynamic>{};
+
+    final trip = json['trip'] is Map<String, dynamic>
+        ? json['trip'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final booking = json['booking'] is Map<String, dynamic>
+        ? json['booking'] as Map<String, dynamic>
+        : const <String, dynamic>{};
     return SmartTripTicket(
       id: strOrNull(json['id']) ?? '',
-      ticketNumber: strOrNull(json['ticket_number'] ?? json['ticketNumber']) ?? '',
+      ticketNumber:
+          strOrNull(json['ticket_number'] ?? json['ticketNumber']) ?? '',
       bookingId: strOrNull(json['booking_id'] ?? json['bookingId']),
-      bookingSeatId: strOrNull(json['booking_seat_id'] ?? json['bookingSeatId']),
-      bookingReference: strOrNull(json['booking_reference'] ?? booking['booking_reference'] ?? json['booking_id']) ?? '',
-      origin: strOrNull(json['origin'] ?? trip['origin'] ?? trip['from_city']) ?? 'Origin',
-      destination: strOrNull(json['destination'] ?? trip['destination'] ?? trip['to_city']) ?? 'Destination',
-      departureAt: parseDt(json['departure_time'] ?? json['departure_at'] ?? trip['departure_time']) ?? DateTime.now(),
+      bookingSeatId: strOrNull(
+        json['booking_seat_id'] ?? json['bookingSeatId'],
+      ),
+      bookingReference:
+          strOrNull(
+            json['booking_reference'] ??
+                booking['booking_reference'] ??
+                json['booking_id'],
+          ) ??
+          '',
+      origin:
+          strOrNull(json['origin'] ?? trip['origin'] ?? trip['from_city']) ??
+          'Origin',
+      destination:
+          strOrNull(
+            json['destination'] ?? trip['destination'] ?? trip['to_city'],
+          ) ??
+          'Destination',
+      departureAt:
+          parseDt(
+            json['departure_time'] ??
+                json['departure_at'] ??
+                trip['departure_time'],
+          ) ??
+          DateTime.now(),
       status: strOrNull(json['status'] ?? json['ticket_status']) ?? 'valid',
       arrivalAt: parseDt(json['arrival_time'] ?? json['arrival_at']),
       issuedAt: parseDt(json['issued_at'] ?? json['created_at']),
-      passengerName: strOrNull(json['passenger_name'] ?? booking['passenger_name']),
+      passengerName: strOrNull(
+        json['passenger_name'] ?? booking['passenger_name'],
+      ),
       seatNumber: strOrNull(json['seat_number'] ?? json['seat_label']),
       operatorName: strOrNull(json['operator_name'] ?? trip['operator_name']),
-      fareAmount: (json['fare_amount'] is num) ? (json['fare_amount'] as num).toDouble() : double.tryParse(strOrNull(json['fare_amount'] ?? json['amount']) ?? ''),
+      fareAmount: (json['fare_amount'] is num)
+          ? (json['fare_amount'] as num).toDouble()
+          : double.tryParse(
+              strOrNull(json['fare_amount'] ?? json['amount']) ?? '',
+            ),
       currency: strOrNull(json['currency']) ?? 'ETB',
     );
   }

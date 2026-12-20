@@ -183,6 +183,7 @@ class UserRegisterRequest(APIModel):
     phone: PhoneStr
     password: Annotated[str, StringConstraints(min_length=8, max_length=128)]
     preferred_language: Annotated[str, StringConstraints(min_length=2, max_length=10)] = "en"
+    role: UserRole = UserRole.PASSENGER
 
     @model_validator(mode="after")
     def require_email_or_phone(self) -> UserRegisterRequest:

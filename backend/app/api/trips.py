@@ -9,6 +9,7 @@ Responsibilities:
 - Paginate trip search results with human-readable route, stop,
   operator, and vehicle metadata.
 - Retrieve trip details by identifier.
+- Update trip departure_at (and keep scheduled_arrival_at valid) to a future timestamp.
 - Provide transport information for the Flutter application.
 
 Architecture:
@@ -16,26 +17,25 @@ Architecture:
         -> FastAPI trip router
         -> SQLAlchemy ORM
         -> PostgreSQL
-
-This module is read-only. It does not modify the database schema,
-create bookings, reserve seats, or process payments.
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from enum import Enum
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import String, cast, func, inspect as sa_inspect, or_, select
+from pydantic import BaseModel, Field
+from sqlalchemy import String, cast, func, inspect as sa_inspect, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.dependencies import CurrentDriver
 from app.models import Route, Stop, TransportCompany, Trip, TripSeat, Vehicle
 
 logger = logging.getLogger(__name__)
@@ -78,6 +78,18 @@ SPATIAL_FIELDS = {
 }
 
 
+class TripDepartureUpdate(BaseModel):
+    """Payload for updating a trip's departure_at timestamp to a future time."""
+
+    departure_at: datetime = Field(
+        ...,
+        description=(
+            "New future departure timestamp in ISO-8601 format "
+            "(timezone-aware recommended; naive datetimes are treated as UTC)."
+        ),
+    )
+
+
 # ===========================================================================
 # Shared helpers
 # ===========================================================================
@@ -108,6 +120,68 @@ def _required_column(model: type, *names: str) -> Any:
         )
 
     return column
+
+
+def _to_utc(dt: datetime) -> datetime:
+    """Normalize a datetime to timezone-aware UTC."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _format_for_column(dt_utc: datetime, column: Any) -> datetime:
+    """Match column timezone awareness (aware vs naive)."""
+    col_type = getattr(column.property.columns[0], "type", None)
+    is_tz_aware = bool(getattr(col_type, "timezone", True))
+    return dt_utc if is_tz_aware else dt_utc.replace(tzinfo=None)
+
+
+def _validate_future_departure(departure_at: datetime) -> datetime:
+    """Ensure departure_at is strictly in the future relative to current UTC time."""
+    departure_utc = _to_utc(departure_at)
+    now_utc = datetime.now(timezone.utc)
+
+    if departure_utc <= now_utc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "departure_must_be_in_future",
+                "message": "departure_at must be set to a future timestamp.",
+                "departure_at": departure_utc.isoformat(),
+                "now_utc": now_utc.isoformat(),
+            },
+        )
+
+    return departure_utc
+
+
+def _compute_updated_arrival_utc(
+    trip: Trip,
+    old_departure_raw: Any,
+    new_departure_utc: datetime,
+    db: Session,
+) -> datetime:
+    """Keep scheduled_arrival_at strictly after new_departure_utc."""
+    duration: timedelta | None = None
+
+    old_arrival_raw = getattr(trip, "scheduled_arrival_at", None)
+    if isinstance(old_departure_raw, datetime) and isinstance(old_arrival_raw, datetime):
+        delta = _to_utc(old_arrival_raw) - _to_utc(old_departure_raw)
+        if delta > timedelta(0):
+            duration = delta
+
+    if duration is None:
+        route_id = getattr(trip, "route_id", None)
+        if route_id is not None:
+            route = db.scalar(select(Route).where(Route.id == route_id))
+            est_mins = getattr(route, "estimated_duration_minutes", None)
+            if isinstance(est_mins, (int, float)) and est_mins > 0:
+                duration = timedelta(minutes=float(est_mins))
+
+    if duration is None or duration <= timedelta(0):
+        duration = timedelta(hours=3)
+
+    return new_departure_utc + duration
 
 
 def _json_value(value: Any) -> Any:
@@ -141,8 +215,8 @@ def _clean_text(value: Any) -> str | None:
         return None
     if isinstance(value, Enum):
         value = value.value
-    text = str(value).strip()
-    return text if text else None
+    text_val = str(value).strip()
+    return text_val if text_val else None
 
 
 def _format_stop_label(stop: Stop | None, fallback: str) -> str:
@@ -634,89 +708,6 @@ def _database_error(operation: str) -> HTTPException:
 
 
 # ===========================================================================
-# Trip seat availability
-# ===========================================================================
-
-@router.get(
-    "/{trip_id}/seats",
-    summary="List seats for a trip",
-    description=(
-        "Return the actual seats belonging to a trip, including "
-        "seat identifiers, labels, statuses, classes, and extra fares."
-    ),
-)
-def list_trip_seats(
-    trip_id: str,
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    """Return read-only seat availability for one existing trip."""
-
-    trip_id_column = _required_column(Trip, "id")
-    seat_trip_id_column = _required_column(TripSeat, "trip_id")
-    seat_id_column = _required_column(TripSeat, "id")
-
-    converted_trip_id = _coerce_identifier(
-        trip_id,
-        trip_id_column,
-    )
-
-    try:
-        trip = db.scalar(
-            select(Trip).where(
-                trip_id_column == converted_trip_id
-            )
-        )
-
-        if trip is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Trip not found.",
-            )
-
-        seats = list(
-            db.scalars(
-                select(TripSeat)
-                .where(
-                    seat_trip_id_column == converted_trip_id
-                )
-                .order_by(seat_id_column.asc())
-            ).all()
-        )
-
-        seat_items: list[dict[str, Any]] = []
-
-        for seat in seats:
-            seat_items.append({
-                "id": str(seat.id),
-                "trip_id": str(seat.trip_id),
-                "seat_label": seat.seat_label,
-                "seat_status": _json_value(seat.seat_status),
-                "seat_class": seat.seat_class,
-                "extra_fare": _json_value(seat.extra_fare),
-            })
-
-        return {
-            "trip_id": str(trip.id),
-            "currency": str(trip.currency).strip(),
-            "base_fare": _json_value(trip.fare),
-            "seat_count": len(seat_items),
-            "seats": seat_items,
-        }
-
-    except HTTPException:
-        raise
-    except SQLAlchemyError:
-        logger.exception(
-            "Failed to list seats for trip %s",
-            trip_id,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Seat availability is temporarily unavailable.",
-        ) from None
-
-
-# ===========================================================================
 # Search trips
 # ===========================================================================
 
@@ -838,6 +829,99 @@ def search_trips(
 
 
 # ===========================================================================
+# Driver's assigned trips
+# ===========================================================================
+
+@router.get(
+    "/driver/me",
+    summary="List authenticated driver's assigned trips",
+    description=(
+        "Return only trips assigned to the authenticated driver, "
+        "with pagination and optional status/departure filters."
+    ),
+)
+def list_driver_trips(
+    current_driver: CurrentDriver,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    trip_status: str | None = Query(None, alias="status"),
+    departure_from: datetime | None = Query(None),
+    departure_to: datetime | None = Query(None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return trips assigned to the authenticated driver only."""
+    _check_departure_window(departure_from, departure_to)
+
+    departure_column = _required_column(Trip, "departure_at")
+    primary_key = _required_column(Trip, "id")
+    driver_column = _required_column(Trip, "driver_id")
+    status_column = _model_column(Trip, "status")
+
+    try:
+        statement = select(Trip).where(
+            driver_column == current_driver.id
+        )
+
+        if trip_status is not None:
+            if status_column is None:
+                raise HTTPException(
+                    status_code=500,
+                    detail="Trip status filtering is not configured.",
+                )
+            statement = statement.where(
+                func.lower(cast(status_column, String))
+                == _normalize_status(trip_status)
+            )
+
+        if departure_from is not None:
+            statement = statement.where(
+                departure_column >= departure_from
+            )
+
+        if departure_to is not None:
+            statement = statement.where(
+                departure_column <= departure_to
+            )
+
+        total = (
+            db.scalar(
+                select(func.count()).select_from(
+                    statement.order_by(None).subquery()
+                )
+            )
+            or 0
+        )
+
+        items = list(
+            db.scalars(
+                statement
+                .order_by(departure_column.asc(), primary_key.asc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            ).all()
+        )
+
+        return _serialize_page(
+            items,
+            page=page,
+            page_size=page_size,
+            total=total,
+            db=db,
+        )
+
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        logger.exception(
+            "Failed to list assigned trips for authenticated driver"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Assigned trips are temporarily unavailable.",
+        ) from None
+
+
+# ===========================================================================
 # List trips
 # ===========================================================================
 
@@ -927,6 +1011,89 @@ def list_trips(
 
 
 # ===========================================================================
+# Trip seat availability
+# ===========================================================================
+
+@router.get(
+    "/{trip_id}/seats",
+    summary="List seats for a trip",
+    description=(
+        "Return the actual seats belonging to a trip, including "
+        "seat identifiers, labels, statuses, classes, and extra fares."
+    ),
+)
+def list_trip_seats(
+    trip_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return read-only seat availability for one existing trip."""
+
+    trip_id_column = _required_column(Trip, "id")
+    seat_trip_id_column = _required_column(TripSeat, "trip_id")
+    seat_id_column = _required_column(TripSeat, "id")
+
+    converted_trip_id = _coerce_identifier(
+        trip_id,
+        trip_id_column,
+    )
+
+    try:
+        trip = db.scalar(
+            select(Trip).where(
+                trip_id_column == converted_trip_id
+            )
+        )
+
+        if trip is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Trip not found.",
+            )
+
+        seats = list(
+            db.scalars(
+                select(TripSeat)
+                .where(
+                    seat_trip_id_column == converted_trip_id
+                )
+                .order_by(seat_id_column.asc())
+            ).all()
+        )
+
+        seat_items: list[dict[str, Any]] = []
+
+        for seat in seats:
+            seat_items.append({
+                "id": str(seat.id),
+                "trip_id": str(seat.trip_id),
+                "seat_label": seat.seat_label,
+                "seat_status": _json_value(seat.seat_status),
+                "seat_class": seat.seat_class,
+                "extra_fare": _json_value(seat.extra_fare),
+            })
+
+        return {
+            "trip_id": str(trip.id),
+            "currency": str(trip.currency).strip(),
+            "base_fare": _json_value(trip.fare),
+            "seat_count": len(seat_items),
+            "seats": seat_items,
+        }
+
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        logger.exception(
+            "Failed to list seats for trip %s",
+            trip_id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Seat availability is temporarily unavailable.",
+        ) from None
+
+
+# ===========================================================================
 # Trip details
 # ===========================================================================
 
@@ -961,8 +1128,124 @@ def get_trip(
     except HTTPException:
         raise
     except SQLAlchemyError:
-        logger.exception("Failed to retrieve trip")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Trip details are temporarily unavailable.",
-        ) from None
+        logger.exception("Failed to retrieve trip %s", trip_id)
+        raise _database_error("get_trip") from None
+
+
+# ===========================================================================
+# Update trip departure time to a future timestamp
+# ===========================================================================
+
+@router.patch(
+    "/{trip_id}",
+    summary="Update trip departure time",
+    description=(
+        "Update a trip's departure_at (and keep scheduled_arrival_at valid) "
+        "to a future timestamp and persist the change in PostgreSQL."
+    ),
+)
+def update_trip_departure(
+    trip_id: str,
+    payload: TripDepartureUpdate,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Update departure_at and scheduled_arrival_at for a trip."""
+    primary_key = _required_column(Trip, "id")
+    departure_column = _required_column(Trip, "departure_at")
+    converted_id = _coerce_identifier(trip_id, primary_key)
+
+    future_departure_utc = _validate_future_departure(payload.departure_at)
+
+    try:
+        trip = db.scalar(select(Trip).where(primary_key == converted_id))
+
+        if trip is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Trip not found.",
+            )
+
+        old_departure_raw = getattr(trip, "departure_at", None)
+        future_arrival_utc = _compute_updated_arrival_utc(
+            trip,
+            old_departure_raw,
+            future_departure_utc,
+            db,
+        )
+
+        dep_val = _format_for_column(future_departure_utc, departure_column)
+        arrival_column = _model_column(Trip, "scheduled_arrival_at")
+        arr_val = (
+            _format_for_column(future_arrival_utc, arrival_column)
+            if arrival_column is not None
+            else None
+        )
+
+        status_val = _clean_text(getattr(trip, "status", None))
+        new_status = (
+            "scheduled"
+            if (status_val and status_val.lower() == "departed")
+            else status_val
+        )
+
+        if arr_val is not None:
+            db.execute(
+                text(
+                    """
+                    UPDATE trips
+                    SET departure_at = :dep_at,
+                        scheduled_arrival_at = :arr_at,
+                        status = COALESCE(:new_status, status)
+                    WHERE id = :trip_id
+                    """
+                ),
+                {
+                    "dep_at": dep_val,
+                    "arr_at": arr_val,
+                    "new_status": new_status,
+                    "trip_id": converted_id,
+                },
+            )
+        else:
+            db.execute(
+                text(
+                    """
+                    UPDATE trips
+                    SET departure_at = :dep_at,
+                        status = COALESCE(:new_status, status)
+                    WHERE id = :trip_id
+                    """
+                ),
+                {
+                    "dep_at": dep_val,
+                    "new_status": new_status,
+                    "trip_id": converted_id,
+                },
+            )
+
+        db.commit()
+        db.expire_all()
+
+        updated_trip = db.scalar(select(Trip).where(primary_key == converted_id))
+        if updated_trip is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Trip not found.",
+            )
+
+        logger.info(
+            "Updated departure_at for trip_id=%s to %s (arrival=%s)",
+            updated_trip.id,
+            future_departure_utc.isoformat(),
+            future_arrival_utc.isoformat(),
+        )
+
+        return _serialize_trip(updated_trip, db)
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to update departure_at for trip %s", trip_id)
+        raise _database_error("update_trip_departure") from None

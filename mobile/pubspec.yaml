@@ -20,12 +20,21 @@ dependencies:
   qr_flutter: ^4.1.0
   webview_flutter: ^4.14.1
   google_sign_in: ^6.2.2
+  mobile_scanner: ^7.5.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_launcher_icons: ^0.14.3
   flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true
   generate: true
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: false
+  image_path: "assets/images/SmartTrip Ethiopia Travel logo.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/images/SmartTrip Ethiopia Travel logo.png"

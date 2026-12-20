@@ -130,15 +130,29 @@ class AppServices {
       if (item is AuditLogEntry) {
         parsed.add(item);
       } else if (item is Map) {
-        parsed.add(AuditLogEntry.fromJson(item.map<String, dynamic>((dynamic k, dynamic v) => MapEntry<String, dynamic>(k.toString(), v))));
+        parsed.add(
+          AuditLogEntry.fromJson(
+            item.map<String, dynamic>(
+              (dynamic k, dynamic v) =>
+                  MapEntry<String, dynamic>(k.toString(), v),
+            ),
+          ),
+        );
       }
     }
     return List<AuditLogEntry>.unmodifiable(parsed);
   }
 
   Future<Object?> _requestAuditLogs(dynamic client) async {
-    try { return await client.get("/api/audit-logs", queryParameters: const <String, dynamic>{"limit": 200}); } catch (_) {}
-    try { return await client.get("/api/audit-logs?limit=200"); } catch (_) {}
+    try {
+      return await client.get(
+        "/api/audit-logs",
+        queryParameters: const <String, dynamic>{"limit": 200},
+      );
+    } catch (_) {}
+    try {
+      return await client.get("/api/audit-logs?limit=200");
+    } catch (_) {}
     return client.get("/api/audit-logs");
   }
 
@@ -146,26 +160,39 @@ class AppServices {
     if (value is! String) return value;
     final String trimmed = value.trim();
     if (trimmed.isEmpty) return const <dynamic>[];
-    try { return jsonDecode(trimmed); } catch (_) { return value; }
+    try {
+      return jsonDecode(trimmed);
+    } catch (_) {
+      return value;
+    }
   }
 
   List<dynamic> _extractAuditRows(Object? payload) {
     if (payload is List<dynamic>) return payload;
     if (payload is Map) {
-      final Object? cand = payload["items"] ?? payload["data"] ?? payload["logs"] ?? payload["audit_logs"] ?? payload["results"];
+      final Object? cand =
+          payload["items"] ??
+          payload["data"] ??
+          payload["logs"] ??
+          payload["audit_logs"] ??
+          payload["results"];
       if (cand is List<dynamic>) return cand;
     }
     return const <dynamic>[];
   }
 
   Future<List<SmartTripTicket>> loadTicketsFromApi() async {
-    final dynamic raw = await apiClient.get<dynamic>("/bookings", queryParameters: const <String, dynamic>{"page": 1, "page_size": 50});
+    final dynamic raw = await apiClient.get<dynamic>(
+      "/bookings",
+      queryParameters: const <String, dynamic>{"page": 1, "page_size": 50},
+    );
     final Object? decoded = raw is String ? jsonDecode(raw) : raw;
     final List<dynamic> rows;
     if (decoded is List<dynamic>) {
       rows = decoded;
     } else if (decoded is Map) {
-      final Object? cand = decoded["items"] ?? decoded["data"] ?? decoded["tickets"];
+      final Object? cand =
+          decoded["items"] ?? decoded["data"] ?? decoded["tickets"];
       rows = cand is List ? cand : const <dynamic>[];
     } else {
       rows = const <dynamic>[];
@@ -175,16 +202,24 @@ class AppServices {
       if (item is Map<String, dynamic>) {
         out.add(SmartTripTicket.fromJson(item));
       } else if (item is Map) {
-        out.add(SmartTripTicket.fromJson(item.map<String, dynamic>((dynamic k, dynamic v) => MapEntry<String, dynamic>(k.toString(), v))));
+        out.add(
+          SmartTripTicket.fromJson(
+            item.map<String, dynamic>(
+              (dynamic k, dynamic v) =>
+                  MapEntry<String, dynamic>(k.toString(), v),
+            ),
+          ),
+        );
       }
     }
     return List<SmartTripTicket>.unmodifiable(out);
   }
 
-  Future<void> logout() async { await authService.logout(); }
+  Future<void> logout() async {
+    await authService.logout();
+  }
 
   void clearApiAuthentication() {
     apiClient.clearAccessToken();
   }
-
 }

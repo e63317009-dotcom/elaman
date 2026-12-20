@@ -28,6 +28,7 @@ abstract final class AppRoutes {
   static const String support = '/support';
 
   static const String management = '/management';
+  static const String admin = '/admin';
 
   static const Set<String> publicRoutes = <String>{
     splash,
@@ -55,6 +56,7 @@ abstract final class AppRoutes {
     profile,
     support,
     management,
+    admin,
   };
 }
 

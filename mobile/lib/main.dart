@@ -1,6 +1,5 @@
-﻿library;
-
 import 'package:flutter/cupertino.dart';
+import 'screens/driver_dashboard_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -9,6 +8,7 @@ import 'core/app_config.dart';
 import 'core/app_router.dart';
 import 'core/app_services.dart';
 import 'l10n/app_localizations.dart';
+import 'screens/admin_screen.dart';
 import 'screens/audit_logs_screen.dart';
 import 'screens/auth_screens.dart' as auth_ui;
 import 'screens/booking_screen.dart';
@@ -227,6 +227,81 @@ class LanguageSwitcherButton extends StatelessWidget {
   }
 }
 
+bool _isDriverLoginPayload(Object? payload, AppServices services) {
+  final Set<String> roles = <String>{};
+
+  void addRoleValue(dynamic rawRole) {
+    if (rawRole == null) return;
+    if (rawRole is Map) {
+      for (final String key in const <String>[
+        'name',
+        'slug',
+        'value',
+        'role',
+      ]) {
+        final dynamic nested = rawRole[key];
+        if (nested != null && nested.toString().trim().isNotEmpty) {
+          roles.add(nested.toString().trim().toLowerCase());
+        }
+      }
+      return;
+    }
+    if (rawRole is Iterable) {
+      for (final dynamic item in rawRole) {
+        addRoleValue(item);
+      }
+      return;
+    }
+    final String normalized = rawRole.toString().trim().toLowerCase();
+    if (normalized.isNotEmpty) {
+      roles.add(normalized);
+    }
+  }
+
+  void collectRole(dynamic source) {
+    if (source == null) return;
+    if (source is Map) {
+      for (final String key in const <String>[
+        'role',
+        'user_role',
+        'role_name',
+        'user_type',
+        'userType',
+        'account_type',
+        'roles',
+      ]) {
+        if (source.containsKey(key)) {
+          addRoleValue(source[key]);
+        }
+      }
+      for (final String nestedKey in const <String>[
+        'user',
+        'data',
+        'profile',
+      ]) {
+        final dynamic nestedObj = source[nestedKey];
+        if (nestedObj is Map) {
+          collectRole(nestedObj);
+        }
+      }
+    }
+  }
+
+  collectRole(payload);
+  try {
+    final dynamic cached = (services.authService as dynamic).currentUser;
+    collectRole(cached);
+  } catch (_) {}
+
+  return roles.any(
+    (String r) =>
+        r == 'driver' ||
+        r == 'bus_driver' ||
+        r == 'driver_account' ||
+        r.startsWith('driver'),
+  );
+}
+
 bool _isAdminLoginPayload(Object? payload, AppServices services) {
   final candidates = List.empty(growable: true);
 
@@ -247,8 +322,7 @@ bool _isAdminLoginPayload(Object? payload, AppServices services) {
 
   for (final Map<String, dynamic> map in candidates) {
     final String role = (map['role'] ?? '').toString().trim().toLowerCase();
-    final String email = (map['email'] ?? '').toString().trim().toLowerCase();
-    if (role == 'admin' || email == 'lisanu0942@gmail.com') {
+    if (role == 'admin') {
       return true;
     }
   }
@@ -282,8 +356,7 @@ Future<List<AuditLogEntry>> _fetchAuditLogsFromApi(AppServices services) async {
       list = (raw['logs'] as List).cast<Object?>();
     }
   }
-
-  final List<AuditLogEntry> entries = <AuditLogEntry>[];
+  final entries = <AuditLogEntry>[];
   for (final Object? item in list) {
     if (item is Map) {
       entries.add(
@@ -324,8 +397,17 @@ Future<void> main() async {
         apiClient: services.apiClient,
         onLoginSuccess: (Object? payload) {
           if (!context.mounted) return;
+          if (_isDriverLoginPayload(payload, services)) {
+            Navigator.of(context).pushAndRemoveUntil(
+              MaterialPageRoute<void>(
+                builder: (_) => const DriverDashboardScreen(),
+              ),
+              (Route<dynamic> route) => false,
+            );
+            return;
+          }
           final String targetRoute = _isAdminLoginPayload(payload, services)
-              ? AppRoutes.management
+              ? AppRoutes.admin
               : AppRoutes.home;
           Navigator.of(context).pushNamedAndRemoveUntil(
             targetRoute,
@@ -339,25 +421,35 @@ Future<void> main() async {
         onRegistrationSuccess: (_) {
           if (!context.mounted) return;
 
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              const SnackBar(
-                content: Text('Account created. Please sign in to continue.'),
-              ),
-            );
+          final NavigatorState nav = Navigator.of(context);
+          final BuildContext? toastContext = nav.overlay?.context;
+          if (toastContext != null) {
+            ScaffoldMessenger.of(toastContext)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text('Account created successfully'),
+                  behavior: SnackBarBehavior.floating,
+                  duration: Duration(seconds: 3),
+                ),
+              );
+          }
 
-          if (Navigator.of(context).canPop()) {
-            Navigator.of(context).pop(true);
+          if (nav.canPop()) {
+            nav.pop(true);
           } else {
-            Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+            nav.pushReplacementNamed(AppRoutes.login);
           }
         },
       ),
       AppRoutes.home: (_) => const HomeScreen(),
-      AppRoutes.management: (_) => AuditLogsScreen(
-        logLoader: () => _fetchAuditLogsFromApi(services),
-      ),
+
+      // Existing management route is preserved.
+      AppRoutes.management: (_) =>
+          AuditLogsScreen(logLoader: () => _fetchAuditLogsFromApi(services)),
+
+      // New Admin Dashboard route.
+      AppRoutes.admin: (_) => const AdminScreen(),
     },
     argumentRoutes: <String, AppArgumentRouteBuilder>{
       AppRoutes.seatSelection: (BuildContext context, Object? arguments) {
@@ -580,31 +672,45 @@ Future<void> main() async {
               );
             }
           },
-                    onStartTrip: (SmartTripTicket ticket) async {
-            final String resolvedBookingId = (ticket.bookingId != null && ticket.bookingId!.isNotEmpty) ? ticket.bookingId! : args.bookingId;
+          onStartTrip: (SmartTripTicket ticket) async {
+            final String resolvedBookingId =
+                (ticket.bookingId != null && ticket.bookingId!.isNotEmpty)
+                ? ticket.bookingId!
+                : args.bookingId;
             try {
               await services.apiClient.post<dynamic>(
                 '/tickets/validate',
                 data: <String, dynamic>{
                   if (ticket.id.isNotEmpty) 'ticket_id': ticket.id,
-                  if (ticket.ticketNumber.isNotEmpty) 'ticket_number': ticket.ticketNumber,
-                  if (resolvedBookingId.isNotEmpty) 'booking_id': resolvedBookingId,
-                  if (ticket.bookingSeatId != null && ticket.bookingSeatId!.isNotEmpty) 'booking_seat_id': ticket.bookingSeatId,
-                  if (ticket.bookingReference.isNotEmpty) 'booking_reference': ticket.bookingReference,
+                  if (ticket.ticketNumber.isNotEmpty)
+                    'ticket_number': ticket.ticketNumber,
+                  if (resolvedBookingId.isNotEmpty)
+                    'booking_id': resolvedBookingId,
+                  if (ticket.bookingSeatId != null &&
+                      ticket.bookingSeatId!.isNotEmpty)
+                    'booking_seat_id': ticket.bookingSeatId,
+                  if (ticket.bookingReference.isNotEmpty)
+                    'booking_reference': ticket.bookingReference,
                 },
               );
               return ticket.copyWith(status: 'used');
             } catch (error) {
               final String raw = error.toString();
               final String low = raw.toLowerCase();
-              if (low.contains('409') || low.contains('already used') || low.contains('used')) {
+              if (low.contains('409') ||
+                  low.contains('already used') ||
+                  low.contains('used')) {
                 throw Exception('409: This ticket has already been used.');
               }
-              if (low.contains('403') || low.contains('not authorized') || low.contains('forbidden')) {
-                throw Exception('403: You are not authorized to validate this ticket.');
+              if (low.contains('403') ||
+                  low.contains('not authorized') ||
+                  low.contains('forbidden')) {
+                throw Exception(
+                  '403: You are not authorized to validate this ticket.',
+                );
               }
               if (low.contains('404') || low.contains('not found')) {
-                 throw Exception('404: Ticket not found.');
+                throw Exception('404: Ticket not found.');
               }
               throw Exception('Validation failed: $raw');
             }
